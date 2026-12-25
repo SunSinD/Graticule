@@ -21,11 +21,6 @@ export function ShortcutsModal({ tx, onClose }: Props) {
   const trap = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (e.key !== 'Tab' || !ref.current) return;
     const nodes = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (nodes.length === 0) {
-      e.preventDefault();
-      ref.current.focus();
-      return;
-    }
     const first = nodes[0]!;
     const last = nodes[nodes.length - 1]!;
     const active = document.activeElement;

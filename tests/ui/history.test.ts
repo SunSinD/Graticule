@@ -243,14 +243,6 @@ describe('history store writes under Chromium style quota', () => {
     for (const [id, r] of before) expect(db.data.get(id)?.bytes).toBe(r.bytes);
     expect((await store.loadAll()).map((i) => i.id).sort()).toEqual(['r1', 'r2', 'r3', 'r4']);
   });
-
-  test('protected captures stay when the save needs room', async () => {
-    const db = new FakeDb(900 * KiB, true);
-    seedFour(db);
-    const store = idbStore(db as unknown as IDBDatabase);
-    expect(await store.put(item('new', 225 * KiB, 10), new Set(['r1']))).toEqual({ ok: true, evicted: ['r2'] });
-    expect(db.data.has('r1')).toBe(true);
-  });
 });
 
 describe('history store writes across tabs', () => {

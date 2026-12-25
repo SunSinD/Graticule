@@ -9,7 +9,7 @@ import { analyzeCapture } from '../../src/core/pipeline.js';
 import { decodePng } from '../../src/core/png.js';
 import { detectProfile, getNativeProfile, makeGrid } from '../../src/core/profiles.js';
 import type { ProfileDetection, RgbaImage } from '../../src/core/types.js';
-import { bitmap, paint, pixel } from './fixtures.js';
+import { bitmap, paint, paintGlyphs, pixel } from './fixtures.js';
 import type { Rgb } from './fixtures.js';
 
 function rasterCapture(id: 'keysight-dsox1000' | 'siglent-sds800x-hd') {
@@ -29,13 +29,8 @@ function rasterCapture(id: 'keysight-dsox1000' | 'siglent-sds800x-hd') {
 }
 
 function paintText(image: RgbaImage, x: number, y: number, color: Rgb, text: string) {
-  for (const char of text) {
-    const glyph = Object.entries(rasterFonts['siglent-sds800x-hd'].glyphs).find(([, value]) => value === char)![0].split('/');
-    for (const [row, ink] of glyph.entries()) {
-      for (const [col, dot] of [...ink].entries()) if (dot === '#') pixel(image, x + col, y + row, color);
-    }
-    x += glyph[0]!.length + 1;
-  }
+  const glyphs = [...text].map(char => Object.entries(rasterFonts['siglent-sds800x-hd'].glyphs).find(([, value]) => value === char)![0]);
+  paintGlyphs(image, glyphs, x, y, color);
 }
 
 test('keeps a Keysight channel with an unreadable scale and no visible zero marker', () => {

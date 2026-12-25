@@ -15,13 +15,14 @@ function capture(fileName: string, title?: string): BatchExportEntry {
   return { fileName, title, result };
 }
 
+const renderPng = async (): Promise<Uint8Array> => pngBytes;
+
 function read(files: Record<string, Uint8Array>, name: string): string {
   return strFromU8(files[name]!);
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe('buildBatchReportZip', () => {
@@ -65,14 +66,13 @@ describe('buildBatchReportZip', () => {
     expect(html).toContain('<table ');
   });
 
-  test('deduplicates stems, sanitizes paths and preserves existing PNGs', async () => {
+  test('deduplicates stems, sanitizes paths and keeps the rendered PNGs', async () => {
     const entries = [
-      { ...capture('cap.png'), pngBytes },
-      { ...capture('cap.jpg', '   '), pngBytes },
-      { ...capture('..\\../CON.png'), pngBytes },
-      { ...capture('LPT1.png'), pngBytes },
+      capture('cap.png'),
+      capture('cap.jpg', '   '),
+      capture('..\\../CON.png'),
+      capture('LPT1.png'),
     ];
-    const renderPng = vi.fn(async () => pngBytes);
     const files = unzipSync(await buildBatchReportZip(entries, { locale: 'en', renderPng }));
 
     expect(Object.keys(files).filter(name => name.endsWith('.png'))).toEqual(expect.arrayContaining([
@@ -81,14 +81,13 @@ describe('buildBatchReportZip', () => {
     expect(Object.keys(files)).toHaveLength(15);
     expect(files['captures/cap.png']).toEqual(pngBytes);
     expect(files['captures/cap-2.png']).toEqual(pngBytes);
-    expect(renderPng).not.toHaveBeenCalled();
   });
 
   test('escapes titles and channel labels in the reports and SVG', async () => {
     const title = '<script>&" %_#$ [capture]';
     const channelLabels = { C1: '<script>&" %_#$ `input`' };
-    const entry = { ...capture('source.png', title), channelLabels, pngBytes };
-    const files = unzipSync(await buildBatchReportZip([entry], { locale: 'fr' }));
+    const entry = { ...capture('source.png', title), channelLabels };
+    const files = unzipSync(await buildBatchReportZip([entry], { locale: 'fr', renderPng }));
     const svgPath = Object.keys(files).find(name => name.endsWith('.svg'))!;
     const svg = read(files, svgPath);
     const html = read(files, 'report.html');
@@ -135,8 +134,8 @@ describe('buildBatchReportZip', () => {
   test('includes the Math trace in the plot, CSV and every report table', async () => {
     const math = computeMathTrace(result, { op: 'sub', a: 'C1', b: 'C2', label: 'Vdiff' });
     expect(math).not.toBeNull();
-    const entry = { ...capture('cap.png', 'With math'), math, pngBytes };
-    const files = unzipSync(await buildBatchReportZip([entry], { locale: 'en' }));
+    const entry = { ...capture('cap.png', 'With math'), math };
+    const files = unzipSync(await buildBatchReportZip([entry], { locale: 'en', renderPng }));
 
     expect(read(files, 'captures/With-math.svg')).toContain('Vdiff (V)');
     const csv = read(files, 'captures/With-math.csv');
@@ -146,7 +145,7 @@ describe('buildBatchReportZip', () => {
     expect(read(files, 'report.tex')).toContain('Vdiff (V)');
     expect(read(files, 'report.html')).toContain('Vdiff (V)');
 
-    const plain = unzipSync(await buildBatchReportZip([{ ...entry, math: null }], { locale: 'en' }));
+    const plain = unzipSync(await buildBatchReportZip([{ ...entry, math: null }], { locale: 'en', renderPng }));
     expect(read(plain, 'captures/With-math.csv')).not.toContain('# M:');
     expect(read(plain, 'report.md')).not.toContain('Vdiff');
   });
@@ -157,8 +156,8 @@ describe('buildBatchReportZip', () => {
       traces: [],
       detection: { ...result.detection, digitalOnly: true, warnings: ['digital_only'] },
     };
-    const entries = [{ ...capture('logic.png'), result: digital, pngBytes }, { ...capture('sine.png'), pngBytes }];
-    const en = unzipSync(await buildBatchReportZip(entries, { locale: 'en' }));
+    const entries = [{ ...capture('logic.png'), result: digital }, capture('sine.png')];
+    const en = unzipSync(await buildBatchReportZip(entries, { locale: 'en', renderPng }));
     const note = 'Note: this capture has no analog traces, so the plot and table are empty. Only digital channels were found.';
 
     expect(read(en, 'report.md')).toContain('> ' + note);
@@ -168,12 +167,22 @@ describe('buildBatchReportZip', () => {
       expect(read(en, name).split('no analog traces')).toHaveLength(2);
     }
 
-    const fr = unzipSync(await buildBatchReportZip(entries, { locale: 'fr' }));
+    const fr = unzipSync(await buildBatchReportZip(entries, { locale: 'fr', renderPng }));
     const noteFr = 'aucune trace analogique dans cette capture, le graphique et le tableau sont donc vides. '
       + 'Seuls des canaux numériques ont été trouvés.';
     expect(read(fr, 'report.md')).toContain(noteFr);
     expect(read(fr, 'report.tex')).toContain(noteFr);
     expect(read(fr, 'report.html')).toContain(noteFr);
+  });
+
+  test('never says a capture has no analog traces when the user turned its channels off', () => {
+    const off = { channels: { C1: { enabled: false }, C2: { enabled: false } } };
+    const empty = { ...result, traces: [], detection: { ...result.detection, warnings: ['manual_crop'] } };
+
+    expect(emptyCaptureNote(empty, 'en', off)).toBeNull();
+    expect(emptyCaptureNote(empty, 'en')).toContain('no analog traces');
+    const digital = { ...empty, detection: { ...empty.detection, digitalOnly: true, warnings: ['digital_only'] } };
+    expect(emptyCaptureNote(digital, 'en', off)).toContain('Only digital channels were found.');
   });
 
   test('creates a readable empty report without a progress event', async () => {
@@ -188,8 +197,8 @@ describe('buildBatchReportZip', () => {
   test('strips the image extension before cleaning non ASCII and very long file names', async () => {
     const long = 'a'.repeat(198) + '.png';
     const files = unzipSync(await buildBatchReportZip(
-      [{ ...capture('波形.png'), pngBytes }, { ...capture('Été.heif'), pngBytes }, { ...capture(long), pngBytes }],
-      { locale: 'en' },
+      [capture('波形.png'), capture('Été.heif'), capture(long)],
+      { locale: 'en', renderPng },
     ));
     const stems = Object.keys(files).filter((name) => name.endsWith('.csv')).map((name) => name.slice('captures/'.length, -4));
 
@@ -201,7 +210,7 @@ describe('buildBatchReportZip', () => {
   });
 
   test('writes en and em dashes as LaTeX dashes', async () => {
-    const files = unzipSync(await buildBatchReportZip([{ ...capture('a.png', 'Lab 3 – part 2 — final'), pngBytes }], { locale: 'en' }));
+    const files = unzipSync(await buildBatchReportZip([capture('a.png', 'Lab 3 – part 2 — final')], { locale: 'en', renderPng }));
 
     expect(read(files, 'report.tex')).toContain('\\subsection{Lab 3 -- part 2 --- final}');
   });
@@ -229,12 +238,8 @@ describe('buildBatchReportZip', () => {
 
 test('uses the shared PNG renderer at 2x by default and forwards a custom scale', async () => {
   const render = vi.spyOn(download, 'svgToPng').mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
-  vi.stubGlobal('document', {});
-  vi.stubGlobal('Image', class {});
 
   expect(await svgToPngBytes('<svg/>', 3)).toEqual(new Uint8Array([112, 110, 103]));
-  const files = unzipSync(await buildBatchReportZip([capture('cap.png')], { locale: 'en' }));
-
-  expect(render.mock.calls).toEqual([['<svg/>', 3], [read(files, 'captures/cap.svg'), 2]]);
-  expect(files['captures/cap.png']).toEqual(new Uint8Array([112, 110, 103]));
+  expect(await svgToPngBytes('<svg/>')).toEqual(new Uint8Array([112, 110, 103]));
+  expect(render.mock.calls).toEqual([['<svg/>', 3], ['<svg/>', 2]]);
 });

@@ -8,7 +8,7 @@ import { decodePng } from '../../src/core/png.js';
 import { detectProfile } from '../../src/core/profiles.js';
 import type { ChannelId, ChannelTrace, ExtractionOverrides, RgbaImage } from '../../src/core/types.js';
 import { decodeUart } from '../../src/core/uart.js';
-import { bitmap, magenta, paint, pixel, sample, yellow } from './fixtures.js';
+import { bitmap, magenta, paint, paintGlyphs, pixel, sample, yellow } from './fixtures.js';
 import type { Rgb } from './fixtures.js';
 
 const grid = { x: 10, y: 10, width: 400, height: 200 };
@@ -214,18 +214,9 @@ describe('column extraction and waveform measurements', () => {
     const detection = detectProfile(image);
     const label = Object.keys(siglentLabels).find(tokens => siglentLabels[tokens] === '+Duty')!.split(' ');
     const value = [...'75%'].map(char => Object.keys(siglentGlyphs).find(glyph => siglentGlyphs[glyph] === char)!);
-    const draw = (glyphs: readonly string[], x: number, y: number, ink: Rgb) => {
-      for (const glyph of glyphs) {
-        const rows = glyph.split('/');
-        rows.forEach((row, dy) => [...row].forEach((bit, dx) => {
-          if (bit === '#') pixel(image, x + dx, y + dy, ink);
-        }));
-        x += rows[0]!.length + 1;
-      }
-    };
     paint(image, { x: 10, y: 511, width: 233, height: 17 }, [14, 14, 14]);
-    draw(['#######', ...label.slice(1)], 10, 513, yellow);
-    draw(value, 131, 513, [255, 255, 255]);
+    paintGlyphs(image, ['#######', ...label.slice(1)], 10, 513, yellow);
+    paintGlyphs(image, value, 131, 513, [255, 255, 255]);
     const reading = readScopeMetadata(image, detection).scopeReadings[0]!;
     expect(reading).toMatchObject({ label: '-Duty', metric: '-duty', channel: 'C1', value: 75, unit: '%' });
     const result = analyzePngBytes(sample('sine_schmitt.png'), 'measure.png');
@@ -249,14 +240,8 @@ describe('column extraction and waveform measurements', () => {
     const detection = detectProfile(image);
     const write = (text: string, x: number, y: number, width: number, height: number) => {
       paint(image, { x, y, width, height }, [14, 14, 14]);
-      let cursor = x + 1;
-      for (const char of text) {
-        const rows = Object.keys(siglentGlyphs).find(glyph => siglentGlyphs[glyph] === char)!.split('/');
-        rows.forEach((row, dy) => [...row].forEach((bit, dx) => {
-          if (bit === '#') pixel(image, cursor + dx, y + 2 + dy, [255, 255, 255]);
-        }));
-        cursor += rows[0]!.length + 1;
-      }
+      const glyphs = [...text].map(char => Object.keys(siglentGlyphs).find(glyph => siglentGlyphs[glyph] === char)!);
+      paintGlyphs(image, glyphs, x + 1, y + 2, [255, 255, 255]);
     };
     const read = (offset: string, delay: string) => {
       write(offset, 59, 577, 65, 15);
@@ -523,7 +508,7 @@ test('reads Schmitt scope measurements and compares them in base units', () => {
   expect(result.timebase).toMatchObject({ secPerDiv: 0.0005, source: 'ocr' });
   expect(result.scopeReadings).toEqual([
     { label: 'Amplitude', metric: 'amplitude', channel: 'C2', value: 20.33, unit: 'V', rawText: '20.33V' },
-    { label: 'Freq', metric: 'freq', channel: 'C2', value: 1000.005, unit: 'kHz', rawText: '1.0000050kHz' },
+    { label: 'Freq', metric: 'freq', channel: 'C2', value: 1000.005, unit: 'Hz', rawText: '1.0000050kHz' },
   ]);
   expect(result.comparisons).toContainEqual(expect.objectContaining({ channel: 'C2', metric: 'freq', unit: 'Hz', scopeValue: 1000.005 }));
   expect(result.measurements[0]!.frequencyHz).toBeCloseTo(1000, 0);
@@ -535,11 +520,7 @@ test.each(['sine_schmitt.png', 'sweep_04.png'])('keeps scope readings in inverse
   const dark = detectProfile(image);
   const expected = readScopeMetadata(image, dark);
   const darkTraces = analyzeCapture(image, fileName).traces;
-  for (let i = 0; i < image.data.length; i += 4) {
-    image.data[i] = 255 - image.data[i]!;
-    image.data[i + 1] = 255 - image.data[i + 1]!;
-    image.data[i + 2] = 255 - image.data[i + 2]!;
-  }
+  invertRgb(image);
   const print = detectProfile(image);
   expect(print).toMatchObject({ profileId: dark.profileId, grid: { layoutVariant: dark.grid.layoutVariant, inverted: true } });
   const inverted = readScopeMetadata(image, print);

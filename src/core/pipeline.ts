@@ -14,13 +14,13 @@ export type { BodeOverrides } from './bode.js';
 export { compareWithScopeCsv, parseScopeCsv } from './compare.js';
 export type { ScopeComparisonMetrics, ScopeComparisonOptions, ScopeComparisonResult, ScopeCsvData } from './compare.js';
 export { computeMathTrace } from './math.js';
-export type { MathConfig, MathOp, MathTraceResult } from './types.js';
+export type { MathConfig, MathOp, MathTraceResult, XyAxisId } from './types.js';
 export { computeSpectrum, renderSpectrumCsv, renderSpectrumSvg, renderSpectrumTable } from './spectrum.js';
 export type { SpectrumBin, SpectrumHarmonic, SpectrumOptions, SpectrumResult, SpectrumSvgOptions, SpectrumWindow, ThdReason } from './spectrum.js';
 export { decodeUart } from './uart.js';
 export type { UartDecodeResult, UartFrame, UartOptions } from './uart.js';
 export { computeXyPlot, renderXyCsv, renderXySvg } from './xy.js';
-export type { XyAxisId, XyPoint, XyResult, XySvgOptions, XyValidPoint } from './xy.js';
+export type { XyPoint, XyResult, XySvgOptions, XyValidPoint } from './xy.js';
 
 export function analyzeCapture(source: RgbaImage, fileName: string, overrides: ExtractionOverrides = {}): ExtractionResult {
   const start = performance.now();

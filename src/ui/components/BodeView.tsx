@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { BodePoint, BodePointOverride, BodeResult, Locale } from '../../core/types';
 import { renderBodeSvg } from '../../core/export/svg';
-import { formatDb, formatDeg, formatHertz, formatVolts, parseNumber, reasonLabel } from '../i18n';
+import { formatDb, formatDeg, formatHertz, formatVolts, parseEngineering, reasonLabel } from '../i18n';
 import type { Dict } from '../i18n';
 import { svgRatio, useCtrlWheelZoom, ZoomControl } from './ZoomControl';
 
@@ -17,8 +17,8 @@ interface Props {
   readonly result: BodeResult;
   readonly title?: string;
   /** Controlled zoom in percent, so it survives leaving the view to inspect a capture. */
-  readonly zoom?: number;
-  readonly onZoom?: (zoom: number) => void;
+  readonly zoom: number;
+  readonly onZoom: (zoom: number) => void;
   readonly overrides: Readonly<Record<string, BodePointOverride>>;
   readonly inspectedId: string | null;
   readonly focusId?: string | null;
@@ -48,7 +48,7 @@ function EditCell({ label, display, allowNegative, onCommit }: CellProps) {
       onCommit(null);
       return;
     }
-    const v = parseNumber(text);
+    const v = parseEngineering(text);
     if (v === null || !Number.isFinite(v)) return;
     if (!allowNegative && v <= 0) return;
     onCommit(v);
@@ -87,18 +87,15 @@ function plainNumber(text: string): string {
 }
 
 export function BodeView(props: Props) {
-  const { tx, locale, dark, result, overrides, inspectedId, focusId, onFocused, onEdit, onExclude, onInspect, onReset } = props;
+  const { tx, locale, dark, result, overrides, inspectedId, focusId, onFocused, onEdit, onExclude, onInspect, onReset, zoom, onZoom } = props;
   const plotTitle = props.title?.trim() || 'Bode';
   const svg = useMemo(
     () => renderBodeSvg(result, { locale, title: plotTitle, theme: dark ? 'dark' : 'light' }),
     [result, locale, dark, plotTitle],
   );
   const hasEdits = Object.keys(overrides).length > 0;
-  const [ownZoom, setOwnZoom] = useState(100);
-  const zoom = props.zoom ?? ownZoom;
-  const setZoom = props.onZoom ?? setOwnZoom;
   const viewport = useRef<HTMLDivElement>(null);
-  useCtrlWheelZoom(viewport, zoom, ZOOM_MAX, setZoom);
+  useCtrlWheelZoom(viewport, zoom, ZOOM_MAX, onZoom);
   const table = useRef<HTMLTableSectionElement>(null);
 
   useEffect(() => {
@@ -174,7 +171,7 @@ export function BodeView(props: Props) {
           </button>
         )}
         <span className="grow" />
-        <ZoomControl tx={tx} value={zoom} max={ZOOM_MAX} onChange={setZoom} />
+        <ZoomControl tx={tx} value={zoom} max={ZOOM_MAX} onChange={onZoom} />
       </div>
       <div ref={viewport} className="viewport paper">
         <div

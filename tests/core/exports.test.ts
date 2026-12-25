@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { analysisPlot, niceCeiling125 } from '../../src/core/export/analysis-plot.js';
 import { csvComment, csvField, renderBodeCsv, renderWaveformCsv } from '../../src/core/export/csv.js';
 import { GRATICULE_VERSION, parseEngineering, stepScale125 } from '../../src/core/export/format.js';
-import { GAP_LABELS } from '../../src/core/export/labels.js';
+import { GAP_LABELS, reasonLabel } from '../../src/core/export/labels.js';
 import { renderBodeSvg, renderOverlaySvg, renderWaveformSvg, waveformFrame } from '../../src/core/export/svg.js';
 import { renderBodeTable, renderMeasurementsTable, renderTables } from '../../src/core/export/table.js';
 import { splitTrace } from '../../src/core/export/trace-geometry.js';
@@ -31,7 +31,6 @@ function spacedTimeTicks(svg: string): string[] {
 
 describe('waveform exports', () => {
   test('formats engineering scales with optional units per division and rejects overflow', () => {
-    expect(GRATICULE_VERSION).toBe('2.0.10');
     expect(parseEngineering('5 mV/div')).toBe(0.005);
     expect(parseEngineering('5 V²')).toBe(5);
     expect(parseEngineering('200 mV²')).toBe(0.2);
@@ -208,7 +207,7 @@ describe('waveform exports', () => {
   test('adds an optional sanitized Bode title in CSV and a custom caption in LaTeX', () => {
     const bode = analyzeBodeBatch([result]);
     expect(renderBodeCsv(bode, 'Sweep, =1+1').split('\n').slice(0, 2)).toEqual([
-      '# Graticule v2.0.10', "# title: Sweep,' =1+1",
+      `# Graticule v${GRATICULE_VERSION}`, "# title: Sweep,' =1+1",
     ]);
     expect(renderBodeCsv(bode, 'Run,"Probe\r\nA"')).toContain('# title: Run,\u201dProbe A\u201d\n');
     expect(renderBodeCsv(bode, ' \t ')).toBe(renderBodeCsv(bode));
@@ -216,6 +215,7 @@ describe('waveform exports', () => {
     const latex = renderBodeTable({ ...bode, points: [point] }, 'latex', 'fr', ' Balayage ');
     expect(latex).toContain('\\caption{Balayage}');
     expect(latex).toContain('les fréquences diffèrent');
+    expect(reasonLabel('frequency_mismatch', 'fr')).toBe('les fréquences diffèrent');
   });
 
   test('uses default SVG dimensions for invalid options in both renderers', () => {

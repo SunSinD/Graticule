@@ -4,6 +4,7 @@ import { analysisPlot, axisValue, niceCeiling125 } from './export/analysis-plot.
 import type { AnalysisPlotOptions } from './export/analysis-plot.js';
 import { csvComment } from './export/csv.js';
 import { csvNumber, formatEng, formatFixed, GRATICULE_VERSION } from './export/format.js';
+import { THD_LABELS } from './export/labels.js';
 import { renderTables } from './export/table.js';
 import type { TableFormat } from './export/table.js';
 import type { ExtractionResult, Locale, MathTraceResult, TraceSample, XyAxisId } from './types.js';
@@ -464,16 +465,6 @@ export function renderSpectrumCsv(spec: SpectrumResult, title?: string): string 
   ].join('\n') + '\n';
 }
 
-const thdLabels: Readonly<Record<ThdReason, Readonly<Record<Locale, string>>>> = {
-  clipped: { en: 'clipped signal', fr: 'signal écrêté' },
-  insufficient_cycles: { en: 'too few cycles', fr: 'trop peu de cycles' },
-  insufficient_resolution: { en: 'too few points per cycle', fr: 'trop peu de points par cycle' },
-  insufficient_swing: { en: 'signal too small', fr: 'signal trop faible' },
-  insufficient_samples: { en: 'too few samples', fr: 'trop peu d’échantillons' },
-  no_fundamental: { en: 'no fundamental found', fr: 'aucune fondamentale' },
-  fit_failed: { en: 'could not fit the signal', fr: 'ajustement impossible' },
-};
-
 export function renderSpectrumTable(spec: SpectrumResult, locale: Locale, format: TableFormat, title?: string): string {
   const fr = locale === 'fr';
   const rms = (v: number | null) => v === null ? '—' : axisValue(v, spec.unit, locale);
@@ -484,7 +475,7 @@ export function renderSpectrumTable(spec: SpectrumResult, locale: Locale, format
       [fr ? 'Fondamentale' : 'Fundamental', formatEng(spec.fundamental?.frequencyHz, 'Hz', locale, { sig: 4 })],
       [fr ? 'Amplitude efficace' : 'RMS amplitude', rms(spec.fundamental?.vrms ?? null)],
       [fr ? 'Résolution spectrale' : 'Resolution bandwidth', spec.resolutionBandwidthHz ? axisValue(spec.resolutionBandwidthHz, 'Hz', locale) : '—'],
-      ['THD', spec.thdPct === null ? (spec.thdReason ? thdLabels[spec.thdReason][locale] : '—')
+      ['THD', spec.thdPct === null ? (spec.thdReason ? THD_LABELS[spec.thdReason][locale] : '—')
         : spec.thdBelowFloor ? (fr ? '< 0,5%' : '< 0.5%') : `${formatFixed(spec.thdPct, 2, locale)}%`],
     ],
   }, ...(spec.harmonics.length ? [{

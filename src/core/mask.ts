@@ -1,4 +1,4 @@
-import { at, MIN_VISIBLE_ALPHA } from './pixels.js';
+import { at, MIN_VISIBLE_ALPHA, packedRgb, pixelMatches } from './pixels.js';
 import type { GridGeometry, ProfileId, RgbaImage } from './types.js';
 
 export const CURSOR = 1;
@@ -135,10 +135,8 @@ export function buildOverlayMask(image: RgbaImage, grid: GridGeometry, profile: 
   }
 
   if (profile === 'rigol-ds1054z') {
-    const sameColor = (x: number, y: number, r: number, g: number, b: number) => {
-      const i = at(image, x, y);
-      return data[i + 3]! >= MIN_VISIBLE_ALPHA && data[i] === r && data[i + 1] === g && data[i + 2] === b;
-    };
+    const sameColor = (x: number, y: number, red: number, green: number, blue: number) =>
+      pixelMatches(image, x, y, (r, g, b) => r === red && g === green && b === blue);
     if ([545, 590, 640, 665].every(x => sameColor(x, 40, 152, 152, 152) && sameColor(x, 64, 152, 152, 152))) {
       fill(530, 40, 679, 64, OVERLAY);
     }
@@ -150,20 +148,17 @@ export function buildOverlayMask(image: RgbaImage, grid: GridGeometry, profile: 
 
   if (siglent) {
     const callouts: { minX: number; maxX: number; minY: number; maxY: number }[] = [];
+    const ink = inverted ? 0 : 255;
+    const inkAt = (x: number, y: number) => pixelMatches(image, x, y, (r, g, b) => r === ink && g === ink && b === ink);
     if (digital) {
-      const ink = inverted ? 0 : 255;
-      const digitalInk = (x: number, y: number) => {
-        const i = at(image, x, y);
-        return data[i + 3]! >= MIN_VISIBLE_ALPHA && data[i] === ink && data[i + 1] === ink && data[i + 2] === ink;
-      };
       for (let y = top; y + 16 <= bottom; y++) {
-        const borders = [...findRuns(left, left + 92, x => digitalInk(x, y)),
-          ...findRuns(right - 92, right, x => digitalInk(x, y))];
+        const borders = [...findRuns(left, left + 92, x => inkAt(x, y)),
+          ...findRuns(right - 92, right, x => inkAt(x, y))];
         for (const run of borders) {
           if (run.end - run.start < 15 || (run.start > left + 3 && run.end < right - 3)) continue;
           for (let h = 15; h <= 22 && y + h <= bottom; h++) {
-            if (!digitalInk(run.start + 2, y + h) || !digitalInk(run.end - 2, y + h)
-                || !digitalInk(run.start, y + (h >> 1)) || !digitalInk(run.end, y + (h >> 1))) continue;
+            if (!inkAt(run.start + 2, y + h) || !inkAt(run.end - 2, y + h)
+                || !inkAt(run.start, y + (h >> 1)) || !inkAt(run.end, y + (h >> 1))) continue;
             fill(run.start, y, run.end, y + h, OVERLAY);
             break;
           }
@@ -173,11 +168,7 @@ export function buildOverlayMask(image: RgbaImage, grid: GridGeometry, profile: 
     if (grid.layoutVariant === 'decode-table') {
       const whiteSpan = (y: number) => {
         let count = 0;
-        for (let x = left; x <= right; x++) {
-          const i = at(image, x, y);
-          const ink = inverted ? 0 : 255;
-          if (data[i + 3]! >= MIN_VISIBLE_ALPHA && data[i] === ink && data[i + 1] === ink && data[i + 2] === ink) count++;
-        }
+        for (let x = left; x <= right; x++) if (inkAt(x, y)) count++;
         return count > grid.width * 0.4;
       };
       for (let y = bottom - 30; y + 18 <= bottom; y++) {
@@ -186,22 +177,17 @@ export function buildOverlayMask(image: RgbaImage, grid: GridGeometry, profile: 
     }
 
     // A Siglent trigger level badge is a triangle with its long edge at the right border.
-    const packed = (x: number, y: number) => {
-      const i = at(image, x, y);
-      if (data[i + 3]! < MIN_VISIBLE_ALPHA) return -1;
-      return (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!;
-    };
     for (let y = top + 9; y <= bottom - 9; y++) {
       const tip = right - 9;
       const base = right - 1;
-      const color = packed(tip, y);
+      const color = packedRgb(image, tip, y);
       const levels = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
-      if (Math.max(...levels) - Math.min(...levels) < 90 || packed(tip - 1, y) === color
-          || packed(tip, y - 2) === color || packed(tip, y + 2) === color
-          || packed(base, y - 7) !== color || packed(base, y + 7) !== color) continue;
+      if (Math.max(...levels) - Math.min(...levels) < 90 || packedRgb(image, tip - 1, y) === color
+          || packedRgb(image, tip, y - 2) === color || packedRgb(image, tip, y + 2) === color
+          || packedRgb(image, base, y - 7) !== color || packedRgb(image, base, y + 7) !== color) continue;
       for (let dy = -8; dy <= 8; dy++) {
         for (let x = tip + Math.abs(dy); x <= base; x++) {
-          if (packed(x, y + dy) === color) fill(x, y + dy, x, y + dy, OVERLAY);
+          if (packedRgb(image, x, y + dy) === color) fill(x, y + dy, x, y + dy, OVERLAY);
         }
       }
     }

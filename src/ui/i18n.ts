@@ -16,8 +16,6 @@ const en = {
   mode: 'Mode',
   modeSingle: 'Single',
   modeBode: 'Bode Batch',
-  open: 'Open',
-  openTitle: 'Add images (O)',
   themeToDark: 'Switch to dark theme',
   themeToLight: 'Switch to light theme',
   shortcuts: 'Keyboard shortcuts',
@@ -47,6 +45,7 @@ const en = {
   extract: 'Extract',
   extractBode: (n: number) => `Extract Bode (${n})`,
   bodeStaged: (n: number) => `${n} captures selected. Make a Bode plot or export them all as a lab report.`,
+  bodeStale: 'A capture was changed after this plot was made.',
   zoom: 'Zoom',
   zoomReset: 'Reset zoom',
   zoomHint: 'Ctrl and scroll also zoom',
@@ -86,14 +85,10 @@ const en = {
   cursors: 'Cursors',
   cursorsTitle: 'Measurement cursors (C)',
   cursorChannel: 'Cursor channel',
-  bode: 'Bode',
-  capture: 'Capture',
   backToBode: 'Back to Bode',
   profile: 'Profile',
   profileAuto: 'Auto',
   profileUniversal: 'Universal',
-  detected: 'Detected',
-  confidence: 'confidence',
   timePerDiv: 'Time/div',
   decreaseTime: 'Decrease Time/div',
   increaseTime: 'Increase Time/div',
@@ -131,7 +126,6 @@ const en = {
   extractedSingle: (traces: number, ms: string) => `Extracted ${traces} ${traces === 1 ? 'trace' : 'traces'} in ${ms}`,
   extractedBode: (n: number, ms: string) => `Extracted ${n} captures in ${ms}`,
   error: 'Could not read this file',
-  noResult: 'No capture loaded',
   gaps: 'Gaps',
   bodeSummary: 'Bode summary',
   inputChannel: 'Input',
@@ -177,7 +171,6 @@ const en = {
   keyArrows: 'Arrows',
   keyShiftArrows: 'Shift+Arrows',
   keyEnds: 'Home / End',
-  warning: 'Note',
   fallback: {
     unsupported_resolution: 'Screen size not recognized, using the universal mode. Check the crop box.',
     native_anchors_mismatch: 'Scope layout not recognized, using the universal mode. Check the crop box.',
@@ -196,7 +189,6 @@ const en = {
     no_usable_samples: 'There are no usable points in this trace.',
     clipped: 'The signal goes off the screen, so the harmonics and THD may be wrong.',
   } as Record<string, string>,
-  gapLabels: GAP_LABELS.en,
   scaleDefault: 'not read, check it',
   unsupportedFile: 'Only image files can be read.',
   filesSkipped: (names: readonly string[]) =>
@@ -225,7 +217,6 @@ const en = {
   scaleDbv: 'dBV',
   scaleLin: 'Lin',
   addMath: 'Add math channel',
-  mathChannel: 'Math',
   mathA: 'Math first channel',
   mathB: 'Math second channel',
   mathOp: 'Math operation',
@@ -250,15 +241,6 @@ const en = {
   fundamental: 'Fundamental',
   thd: 'THD',
   thdBelow: '< 0.5%',
-  thdReasons: {
-    clipped: 'clipped signal',
-    insufficient_cycles: 'too few cycles',
-    insufficient_resolution: 'too few points per cycle',
-    insufficient_swing: 'signal too small',
-    insufficient_samples: 'too few samples',
-    no_fundamental: 'no fundamental found',
-    fit_failed: 'could not fit the signal',
-  } as Record<string, string>,
   noiseNote: 'Values below the dashed line are pixel noise',
   selectCapture: 'Select',
   exportAll: 'Export all (.zip)',
@@ -279,8 +261,6 @@ const fr: Dict = {
   mode: 'Mode',
   modeSingle: 'Simple',
   modeBode: 'Série Bode',
-  open: 'Ouvrir',
-  openTitle: 'Ajouter des images (O)',
   themeToDark: 'Passer au thème sombre',
   themeToLight: 'Passer au thème clair',
   shortcuts: 'Raccourcis clavier',
@@ -310,6 +290,7 @@ const fr: Dict = {
   extract: 'Extraire',
   extractBode: (n: number) => `Extraire Bode (${n})`,
   bodeStaged: (n: number) => `${n} captures choisies. Faites un Bode ou exportez tout en rapport de labo.`,
+  bodeStale: 'Une capture a été modifiée depuis ce tracé.',
   zoom: 'Zoom',
   zoomReset: 'Réinitialiser le zoom',
   zoomHint: 'Ctrl et la molette zooment aussi',
@@ -349,14 +330,10 @@ const fr: Dict = {
   cursors: 'Curseurs',
   cursorsTitle: 'Curseurs de mesure (C)',
   cursorChannel: 'Canal des curseurs',
-  bode: 'Bode',
-  capture: 'Capture',
   backToBode: 'Retour au Bode',
   profile: 'Profil',
   profileAuto: 'Auto',
   profileUniversal: 'Universel',
-  detected: 'Détecté',
-  confidence: 'confiance',
   timePerDiv: 'Temps/div',
   decreaseTime: 'Diminuer Temps/div',
   increaseTime: 'Augmenter Temps/div',
@@ -394,7 +371,6 @@ const fr: Dict = {
   extractedSingle: (traces: number, ms: string) => `${traces} ${traces === 1 ? 'trace extraite' : 'traces extraites'} en ${ms}`,
   extractedBode: (n: number, ms: string) => `${n} captures extraites en ${ms}`,
   error: 'Impossible de lire ce fichier',
-  noResult: 'Aucune capture chargée',
   gaps: 'Trous',
   bodeSummary: 'Résumé Bode',
   inputChannel: 'Entrée',
@@ -440,7 +416,6 @@ const fr: Dict = {
   keyArrows: 'Flèches',
   keyShiftArrows: 'Maj+Flèches',
   keyEnds: 'Début / Fin',
-  warning: 'Note',
   fallback: {
     unsupported_resolution: 'Taille d’écran inconnue, mode universel utilisé. Vérifiez le cadre.',
     native_anchors_mismatch: 'Mise en page non reconnue, mode universel utilisé. Vérifiez le cadre.',
@@ -459,7 +434,6 @@ const fr: Dict = {
     no_usable_samples: 'Il n’y a aucun point utilisable dans cette trace.',
     clipped: 'Le signal sort de l’écran, donc les harmoniques et le THD peuvent être faux.',
   },
-  gapLabels: GAP_LABELS.fr,
   scaleDefault: 'non lu, à vérifier',
   unsupportedFile: 'Seules les images peuvent être lues.',
   filesSkipped: (names: readonly string[]) =>
@@ -488,7 +462,6 @@ const fr: Dict = {
   scaleDbv: 'dBV',
   scaleLin: 'Lin',
   addMath: 'Ajouter un canal math',
-  mathChannel: 'Math',
   mathA: 'Premier canal math',
   mathB: 'Deuxième canal math',
   mathOp: 'Opération math',
@@ -513,15 +486,6 @@ const fr: Dict = {
   fundamental: 'Fondamentale',
   thd: 'THD',
   thdBelow: '< 0,5%',
-  thdReasons: {
-    clipped: 'signal écrêté',
-    insufficient_cycles: 'trop peu de cycles',
-    insufficient_resolution: 'trop peu de points par cycle',
-    insufficient_swing: 'signal trop faible',
-    insufficient_samples: 'trop peu d’échantillons',
-    no_fundamental: 'aucune fondamentale',
-    fit_failed: 'ajustement impossible',
-  },
   noiseNote: 'Les valeurs sous la ligne pointillée sont du bruit de pixel',
   selectCapture: 'Sélectionner',
   exportAll: 'Tout exporter (.zip)',
@@ -598,16 +562,8 @@ export function formatVolts(value: number | null | undefined, locale: Locale): s
   return formatEng(value, 'V', locale, { sig: 4 });
 }
 
-export function formatSeconds(value: number | null | undefined, locale: Locale): string {
-  return formatEng(value, 's', locale, { sig: 4 });
-}
-
 export function formatHertz(value: number | null | undefined, locale: Locale): string {
   return formatEng(value, 'Hz', locale, { sig: 4 });
-}
-
-export function formatScale(value: number | null | undefined, unit: 'V' | 's', locale: Locale): string {
-  return formatEng(value, unit, locale, { sig: 3, trim: true });
 }
 
 export function formatDb(value: number | null | undefined, locale: Locale): string {
@@ -616,8 +572,4 @@ export function formatDb(value: number | null | undefined, locale: Locale): stri
 
 export function formatDeg(value: number | null | undefined, locale: Locale): string {
   return formatFixed(value, 1, locale);
-}
-
-export function parseNumber(text: string): number | null {
-  return parseEngineering(text);
 }

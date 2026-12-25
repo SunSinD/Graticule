@@ -127,15 +127,10 @@ export function metricValue(m: ChannelMeasurements, key: MetricKey): number | nu
 }
 
 export function formatMetric(value: number | null, key: MetricKey | null, unit: string, locale: Locale): string {
-  if (key === 'duty' || key === 'overshoot') return formatPercent(value, locale);
-  if (key === 'phase') return formatEng(value, '\u00b0', locale);
   return formatEng(value, key ? METRIC_UNITS[key] : unit, locale, { sig: 4 });
 }
 
-function deltaText(value: number | null, key: MetricKey | null, unit: string, locale: Locale): string {
-  if (value === null || !Number.isFinite(value)) return EMPTY_CELL;
-  if (key === 'duty' || key === 'overshoot') return formatPercent(value, locale, 1, true);
-  if (key === 'phase') return formatEng(value, '\u00b0', locale, { signed: true });
+export function deltaText(value: number | null, key: MetricKey | null, unit: string, locale: Locale): string {
   return formatEng(value, key ? METRIC_UNITS[key] : unit, locale, { sig: 3, signed: true });
 }
 
@@ -200,11 +195,6 @@ export function renderMeasurementsTable(result: ExtractionResult, format: TableF
   return renderTables(measurementTables(result, locale, channelLabels, title, math), format);
 }
 
-function plainNumber(value: number | null, digits: number, locale: Locale): string {
-  if (value === null || !Number.isFinite(value)) return EMPTY_CELL;
-  return formatFixed(value, digits, locale);
-}
-
 export function renderBodeTable(result: BodeResult, format: TableFormat, locale: Locale, title?: string): string {
   const tx = EXPORT_TEXT[locale];
   const summary: Table = {
@@ -231,11 +221,10 @@ export function renderBodeTable(result: BodeResult, format: TableFormat, locale:
       formatEng(p.frequencyHz, 'Hz', locale, { sig: 4 }),
       formatEng(p.vinVpp, 'V', locale, { sig: 4 }),
       formatEng(p.voutVpp, 'V', locale, { sig: 4 }),
-      plainNumber(p.gainDb, 2, locale),
-      plainNumber(p.phaseDeg, 1, locale),
+      formatFixed(p.gainDb, 2, locale),
+      formatFixed(p.phaseDeg, 1, locale),
       p.accepted ? tx.accepted : tx.rejected,
-      p.rejectionReasons.length ? p.rejectionReasons.map(r => r === 'frequency_mismatch' && locale === 'fr'
-        ? 'les fréquences diffèrent' : reasonLabel(r, locale)).join(', ') : EMPTY_CELL,
+      p.rejectionReasons.length ? p.rejectionReasons.map(r => reasonLabel(r, locale)).join(', ') : EMPTY_CELL,
     ]),
     numericFrom: 1,
     numericTo: 6,

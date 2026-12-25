@@ -101,22 +101,15 @@ export function isRawPng(bytes: Uint8Array): boolean {
   return !hasExifChunk(bytes);
 }
 
-/** True when the bytes start with the BM signature of a Windows bitmap. */
-export function hasBmpBytes(bytes: Uint8Array): boolean {
-  return bytes.length >= 2 && hasBmpSignature(bytes);
-}
-
 export function imageMime(bytes: Uint8Array): 'image/bmp' | 'image/png' {
-  return hasBmpBytes(bytes) ? 'image/bmp' : 'image/png';
+  return hasBmpSignature(bytes) ? 'image/bmp' : 'image/png';
 }
-
-const BMP_DIB_SIZES = new Set([40, 52, 56, 108, 124]);
 
 /** True only for plain or RLE Windows bitmaps the core decoder reads directly. Others go through the canvas. */
 export function isRawBmp(bytes: Uint8Array): boolean {
-  if (!hasBmpBytes(bytes) || bytes.length < 54) return false;
+  if (!hasBmpSignature(bytes) || bytes.length < 54) return false;
   const dibSize = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(14, true);
-  return BMP_DIB_SIZES.has(dibSize) && isSupportedBmpHeader(bytes);
+  return dibSize !== 12 && isSupportedBmpHeader(bytes);
 }
 
 async function decodeBitmap(file: Blob): Promise<ImageBitmap> {

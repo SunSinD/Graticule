@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,7 +21,6 @@ if (!existsSync(indexPath)) {
 }
 
 let html = readFileSync(indexPath, 'utf8');
-html = html.replace(/<meta[^>]+name=["']theme-color["'][^>]*>/gi, '<meta name="theme-color" content="#0a0a0a" />');
 html = html.replace(/<link[^>]+rel=["']manifest["'][^>]*>/gi, '');
 html = html.replace(/<link[^>]+rel=["'](?:modulepreload|preload|apple-touch-icon)["'][^>]*>/gi, '');
 const faviconSvg = readFileSync(resolve(root, 'public/favicon.svg'), 'utf8');
@@ -52,7 +51,6 @@ if (!inlineScripts.length || !/<\/body>/i.test(html)) throw new Error('Portable 
 const portableBootstrap = '<script>globalThis.__GRATICULE_PORTABLE__ = true; globalThis.Worker = undefined;</script>';
 html = html.replace(/<\/body>/i, () => `${portableBootstrap}<script type="module">${inlineScripts.join('\n')}</script></body>`);
 
-mkdirSync(outputDir, { recursive: true });
 writeFileSync(outputFile, html);
 rmSync(tmpDir, { recursive: true, force: true });
 if (Buffer.byteLength(html) === 0) throw new Error('Portable build produced an empty HTML file.');

@@ -1,20 +1,11 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { configDefaults, defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const portable = process.env.GRATICULE_PORTABLE === '1';
-
-function listBundledAssets(directory: string, prefix = 'assets'): string[] {
-  const absolute = resolve(directory);
-  return readdirSync(absolute).flatMap((name) => {
-    const path = resolve(absolute, name);
-    if (statSync(path).isDirectory()) return listBundledAssets(path, `${prefix}/${name}`);
-    return name.endsWith('.js') || name.endsWith('.css') ? [`${prefix}/${name}`] : [];
-  });
-}
 
 const STATIC_FILES = ['index.html', 'manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'icon-512.png'];
 
@@ -27,9 +18,8 @@ function precachePlugin(): Plugin {
 
       const root = resolve(process.cwd());
       const dist = resolve(root, 'dist');
-      const assetsDir = resolve(dist, 'assets');
-      const assets = listBundledAssets(assetsDir)
-        .map((asset) => asset.slice('assets/'.length))
+      const assets = readdirSync(resolve(dist, 'assets'))
+        .filter((name) => name.endsWith('.js') || name.endsWith('.css'))
         .sort();
       const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version as string;
       const serviceWorkerPath = resolve(dist, 'sw.js');

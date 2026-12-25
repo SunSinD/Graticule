@@ -63,10 +63,9 @@ function getWorker(): Worker | null {
   }
   worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
     const msg = event.data;
-    const id = typeof msg.id === 'number' ? msg.id : Number(msg.id);
-    const p = pending.get(id);
+    const p = pending.get(msg.id);
     if (!p) return;
-    pending.delete(id);
+    pending.delete(msg.id);
     if (msg.ok) p.resolve(msg.result);
     else p.reject(new Error(msg.error));
   };
@@ -82,8 +81,7 @@ function send(request: WorkerRequest): Promise<ExtractionResult | BodeResult> {
   const w = getWorker();
   if (!w) return runDirect(request);
   return new Promise((resolve, reject) => {
-    const id = typeof request.id === 'number' ? request.id : Number(request.id);
-    pending.set(id, { resolve, reject, request });
+    pending.set(request.id, { resolve, reject, request });
     try {
       w.postMessage(request);
     } catch {

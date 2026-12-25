@@ -6,8 +6,6 @@ import { csvComment, csvTimestamps } from './export/csv.js';
 import { csvNumber, GRATICULE_VERSION } from './export/format.js';
 import type { ChannelTrace, ExtractionResult, GapStatus, MathTraceResult, TraceSample, XyAxisId } from './types.js';
 
-export type { XyAxisId } from './types.js';
-
 export interface XyPoint {
   readonly col: number;
   readonly timeSec: number;

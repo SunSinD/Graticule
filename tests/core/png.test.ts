@@ -1,64 +1,7 @@
 import { zlibSync } from 'fflate';
 import { describe, expect, test } from 'vitest';
 import { decodePng } from '../../src/core/png.js';
-
-interface PngSpec {
-  readonly depth: number;
-  readonly color: number;
-  readonly scanlines: readonly number[];
-  readonly width?: number;
-  readonly height?: number;
-  readonly interlace?: number;
-  readonly transparency?: readonly number[];
-  readonly palette?: readonly number[];
-  readonly chunkOrder?: readonly ('PLTE' | 'tRNS' | 'IDAT')[];
-  readonly corruptAdler?: boolean;
-  readonly padding?: readonly number[];
-  readonly level?: 0 | 6;
-}
-
-function png({ depth, color, scanlines, width = 2, height = 1, interlace = 0, transparency, palette, corruptAdler,
-  padding = [], level = 6, chunkOrder = ['PLTE', 'tRNS', 'IDAT'] }: PngSpec): Uint8Array {
-  function chunk(type: string, data: Uint8Array): Uint8Array {
-    const bytes = new Uint8Array(data.length + 12);
-    const view = new DataView(bytes.buffer);
-    view.setUint32(0, data.length);
-    bytes.set(new TextEncoder().encode(type), 4);
-    bytes.set(data, 8);
-    let crc = -1;
-    for (const byte of bytes.subarray(4, -4)) {
-      crc ^= byte;
-      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-    view.setUint32(bytes.length - 4, ~crc);
-    return bytes;
-  }
-  const header = new Uint8Array(13);
-  const view = new DataView(header.buffer);
-  view.setUint32(0, width);
-  view.setUint32(4, height);
-  header.set([depth, color], 8);
-  header[12] = interlace;
-  const compressed = zlibSync(Uint8Array.from(scanlines), { level });
-  if (corruptAdler) compressed[compressed.length - 1] = compressed[compressed.length - 1]! ^ 1;
-  const parts = {
-    PLTE: palette ? [chunk('PLTE', Uint8Array.from(palette))] : [],
-    tRNS: transparency ? [chunk('tRNS', Uint8Array.from(transparency))] : [],
-    IDAT: [chunk('IDAT', compressed.subarray(0, -2)), chunk('IDAT', Uint8Array.of(...compressed.subarray(-2), ...padding))],
-  };
-  const chunks = [
-    Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', header),
-    ...chunkOrder.flatMap(type => parts[type]),
-    chunk('IEND', new Uint8Array()),
-  ];
-  const bytes = new Uint8Array(chunks.reduce((len, part) => len + part.length, 0));
-  let offset = 0;
-  for (const part of chunks) {
-    bytes.set(part, offset);
-    offset += part.length;
-  }
-  return bytes;
-}
+import { png } from './fixtures.js';
 
 const passAt = [
   [1, 6, 4, 6, 2, 6, 4, 6],

@@ -9,7 +9,19 @@ import { parseQuantity } from '../../src/core/font/matcher.js';
 import { analyzeCapture, analyzePngBytes, compareWithScopeCsv, parseScopeCsv } from '../../src/core/pipeline.js';
 import { decodePng } from '../../src/core/png.js';
 import { detectProfile, getNativeProfile, validateProfiles } from '../../src/core/profiles.js';
-import { bitmap, magenta, paint, pixel, sample, yellow } from './fixtures.js';
+import { bitmap, magenta, paint, paintGlyphs, pixel, sample, yellow } from './fixtures.js';
+
+function noise(width: number, height: number, seed: number) {
+  const image = bitmap(width, height);
+  let value = seed;
+  for (let i = 0; i < image.data.length; i += 4) {
+    value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
+    image.data[i] = value >>> 24;
+    image.data[i + 1] = (value >>> 16) & 255;
+    image.data[i + 2] = (value >>> 8) & 255;
+  }
+  return image;
+}
 
 describe('native capture profiles', () => {
   test('checks profile version, required fields, geometry and bounds at startup', () => {
@@ -35,15 +47,8 @@ describe('native capture profiles', () => {
   test.each(configuration.profiles.slice(2))('rejects blank and noisy screens at the $id resolution', profile => {
     const white = bitmap(profile.width, profile.height, [255, 255, 255]);
     const black = bitmap(profile.width, profile.height);
-    const noise = bitmap(profile.width, profile.height);
-    let value = 2026;
-    for (let i = 0; i < noise.data.length; i += 4) {
-      value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
-      noise.data[i] = value >>> 24;
-      noise.data[i + 1] = (value >>> 16) & 255;
-      noise.data[i + 2] = (value >>> 8) & 255;
-    }
-    for (const image of [white, black, noise]) {
+    const noisy = noise(profile.width, profile.height, 2026);
+    for (const image of [white, black, noisy]) {
       expect(detectProfile(image)).toMatchObject({ profileId: 'universal-fallback', matchedAnchors: [] });
     }
   });
@@ -61,21 +66,14 @@ describe('native capture profiles', () => {
   });
 
   test('rejects blank, random, resized and shifted frames', () => {
-    const noise = bitmap(1024, 600);
-    let seed = 42;
-    for (let i = 0; i < noise.data.length; i += 4) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      noise.data[i] = seed >>> 24;
-      noise.data[i + 1] = (seed >>> 16) & 255;
-      noise.data[i + 2] = seed & 255;
-    }
+    const noisy = noise(1024, 600, 42);
     const photo = bitmap(1024, 600, [41, 23, 91]);
     const original = decodePng(sample('sine_schmitt.png'));
     for (let y = 0; y < 575; y++) photo.data.set(original.data.subarray((y * 1024 + 24) * 4, (y * 1024 + 1024) * 4), ((y + 25) * 1024) * 4);
-    for (const image of [bitmap(1024, 600), bitmap(800, 480, [235, 235, 235]), noise, photo, bitmap(1024, 599)]) {
+    for (const image of [bitmap(1024, 600), bitmap(800, 480, [235, 235, 235]), noisy, photo, bitmap(1024, 599)]) {
       expect(detectProfile(image)).toMatchObject({ profileId: 'universal-fallback', matchedAnchors: [] });
     }
-    expect(detectProfile(noise, { profileId: 'siglent-sds2000x-plus' }).fallbackReason).toBe('native_anchors_mismatch');
+    expect(detectProfile(noisy, { profileId: 'siglent-sds2000x-plus' }).fallbackReason).toBe('native_anchors_mismatch');
     expect(detectProfile(bitmap(1024, 599)).fallbackReason).toBe('unsupported_resolution');
   });
 
@@ -101,14 +99,8 @@ describe('native capture profiles', () => {
       const y = 105 + i * 70;
       paint(image, { x: 70, y: y - 3, width: 12, height: 7 }, ink);
       paint(image, { x: 84, y: y - 10, width: 600, height: 1 }, ink);
-      let x = slots[i]! + 53;
-      for (const value of '2.00V') {
-        const glyph = Object.keys(rigolGlyphs).find(key => rigolGlyphs[key] === value)!.split('/');
-        glyph.forEach((row, dy) => [...row].forEach((bit, dx) => {
-          if (bit === '#') pixel(image, x + dx, 463 + dy, ink);
-        }));
-        x += glyph[0]!.length + 1;
-      }
+      const glyphs = [...'2.00V'].map(value => Object.keys(rigolGlyphs).find(key => rigolGlyphs[key] === value)!);
+      paintGlyphs(image, glyphs, slots[i]! + 53, 463, ink);
     }
     expect(analyzeCapture(image, 'rigol-four-channels.png').traces.map(t => [
       t.channel, t.settings.voltsPerDiv, t.settings.zeroY, t.validCount,
@@ -408,9 +400,11 @@ describe.skipIf(!publicRoot)('downloaded public oscilloscope captures', () => {
 });
 
 test.each([
-  ['-7.357mV', -7.357e-3], ['509uV', 509e-6], ['8µV', 8e-6], ['4V', 4], ['25ns', 25e-9], ['-300ps', -3e-10],
-  ['500us', 5e-4], ['1,5ms', 1.5e-3], ['2s', 2], ['21Hz', 21], ['1.2kHz', 1200], ['10MHz', 1e7], ['50%', 50],
-])('parses %s as an SI or percentage value', (text, value) => {
+  ['-7.357mV', -7.357e-3, 'V'], ['509uV', 509e-6, 'V'], ['8µV', 8e-6, 'V'], ['4V', 4, 'V'], ['25ns', 25e-9, 's'],
+  ['-300ps', -3e-10, 's'], ['500us', 5e-4, 's'], ['1,5ms', 1.5e-3, 's'], ['2s', 2, 's'], ['21Hz', 21, 'Hz'],
+  ['1.2kHz', 1200, 'Hz'], ['10MHz', 1e7, 'Hz'], ['50%', 50, '%'],
+])('parses %s as an SI or percentage value', (text, value, unit) => {
   expect(parseQuantity(text)?.value).toBeCloseTo(value, 13);
+  expect(parseQuantity(text)?.unit).toBe(unit);
   expect(parseQuantity('9?9Hz')).toBeNull();
 });

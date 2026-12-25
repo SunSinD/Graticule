@@ -2,8 +2,8 @@ import type { ChannelId, ExtractionOverrides, ExtractionResult, Locale, MathConf
 import type { Dict } from '../i18n';
 import { formatWarning } from '../i18n';
 import type { ChannelLabels } from '../history';
+import { DraftInput } from './DraftInput';
 import { ScaleInput } from './ScaleInput';
-import { useState } from 'react';
 
 export type ProfileChoice = ProfileId | 'auto';
 
@@ -74,7 +74,6 @@ interface ScaleProps {
   readonly locale: Locale;
   readonly result: ExtractionResult | null;
   readonly overrides: ExtractionOverrides;
-  readonly disabled: boolean;
   readonly labels?: ChannelLabels | undefined;
   readonly onOverrides: (next: ExtractionOverrides) => void;
   readonly onLabel?: (ch: ChannelId, label: string) => void;
@@ -97,59 +96,25 @@ export function mathAutoLabel(config: Pick<MathConfig, 'a' | 'b' | 'op'>): strin
   return `${config.a} ${config.op === 'sub' ? '-' : config.op === 'add' ? '+' : '×'} ${config.b}`;
 }
 
-function LabelInput({ id, label, placeholder, value, onCommit }: { id: string; label: string; placeholder: string; value: string; onCommit: (v: string) => void }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = (): void => {
-    if (draft === null) return;
-    const next = draft.trim().slice(0, 24);
-    setDraft(null);
-    if (next !== value) onCommit(next);
-  };
-  return (
-    <input
-      id={id}
-      type="text"
-      className="ch-label"
-      aria-label={label}
-      placeholder={placeholder}
-      maxLength={24}
-      value={draft ?? value}
-      onFocus={() => setDraft(value)}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.currentTarget.blur();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          setDraft(value);
-        }
-      }}
-    />
-  );
-}
-
 type ChannelPatch = { enabled?: boolean; voltsPerDiv?: number; offsetVolts?: number };
 
-export function ScaleControls({ tx, locale, result, overrides, disabled, labels, onOverrides, onLabel, math }: ScaleProps) {
+export function ScaleControls({ tx, locale, result, overrides, labels, onOverrides, onLabel, math }: ScaleProps) {
   const secPerDiv = overrides.secPerDiv ?? result?.timebase.secPerDiv ?? null;
   const patchChannel = (ch: ChannelId, patch: ChannelPatch): void => {
     const prev = overrides.channels?.[ch] ?? {};
     onOverrides({ ...overrides, channels: { ...overrides.channels, [ch]: { ...prev, ...patch } } });
   };
+  const locked = !result;
   const rows = CHANNELS.map((ch) => {
     const trace = result?.traces.find((tr) => tr.channel === ch);
     const o = overrides.channels?.[ch];
     const enabled = o?.enabled ?? trace?.settings.enabled ?? false;
-    const canToggle = !disabled && Boolean(result);
-    return { ch, trace, o, enabled, canToggle, locked: disabled || !result };
+    return { ch, trace, o, enabled };
   });
   const active = rows.filter((r) => r.enabled);
   const inactive = rows.filter((r) => !r.enabled);
   const sources = active.filter((r) => r.trace?.settings.enabled).map((r) => r.ch);
-  const canAddMath = Boolean(math && !math.config && result && !disabled && sources.length >= 2);
+  const canAddMath = Boolean(math && !math.config && result && sources.length >= 2);
   const mathConfig = math?.config ?? null;
   const timeUncalibrated = !overrides.secPerDiv && result?.timebase.source === 'default';
   return (
@@ -161,7 +126,7 @@ export function ScaleControls({ tx, locale, result, overrides, disabled, labels,
         unit="s"
         locale={locale}
         stepper
-        disabled={disabled || !result}
+        disabled={locked}
         decLabel={tx.decreaseTime}
         incLabel={tx.increaseTime}
         hint={timeUncalibrated ? tx.scaleDefault : null}
@@ -188,7 +153,7 @@ export function ScaleControls({ tx, locale, result, overrides, disabled, labels,
                 key={c.ch}
                 type="button"
                 className="btn chip"
-                disabled={!c.canToggle}
+                disabled={locked}
                 aria-label={`${tx.enable} ${c.ch}`}
                 title={`${tx.enable} ${c.ch}`}
                 onClick={() => patchChannel(c.ch, { enabled: true })}
@@ -201,7 +166,7 @@ export function ScaleControls({ tx, locale, result, overrides, disabled, labels,
       </div>
       {active.length > 0 && (
         <div className="channels">
-          {active.map(({ ch, trace, o, locked }) => {
+          {active.map(({ ch, trace, o }) => {
             const vdiv = o?.voltsPerDiv ?? trace?.settings.voltsPerDiv ?? 1;
             const off = o?.offsetVolts ?? trace?.settings.offsetVolts ?? 0;
             const voltageUncalibrated = !o?.voltsPerDiv && trace?.settings.scaleSource === 'default';
@@ -213,9 +178,11 @@ export function ScaleControls({ tx, locale, result, overrides, disabled, labels,
                     <span className="ch">{ch}</span>
                   </label>
                   {onLabel && (
-                    <LabelInput
+                    <DraftInput
                       id={`label-${ch}`}
-                      label={`${tx.channelLabel} ${ch}`}
+                      className="ch-label"
+                      maxLength={24}
+                      aria-label={`${tx.channelLabel} ${ch}`}
                       placeholder={tx.channelLabel}
                       value={labels?.[ch] ?? ''}
                       onCommit={(v) => onLabel(ch, v)}
@@ -250,7 +217,7 @@ export function ScaleControls({ tx, locale, result, overrides, disabled, labels,
             );
           })}
           {math && mathConfig && (
-            <MathCard tx={tx} locale={locale} field={math} config={mathConfig} sources={sources} disabled={disabled || !result} />
+            <MathCard tx={tx} locale={locale} field={math} config={mathConfig} sources={sources} disabled={locked} />
           )}
         </div>
       )}
@@ -284,9 +251,11 @@ function MathCard({ tx, locale, field, config, sources, disabled }: MathCardProp
           <input type="checkbox" checked aria-label={tx.removeMath} onChange={() => field.onChange(null)} />
           <span className="ch">M</span>
         </label>
-        <LabelInput
+        <DraftInput
           id="label-M"
-          label={tx.mathLabel}
+          className="ch-label"
+          maxLength={24}
+          aria-label={tx.mathLabel}
           placeholder={mathAutoLabel(config)}
           value={config.label ?? ''}
           onCommit={(v) => {

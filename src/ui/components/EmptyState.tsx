@@ -7,10 +7,9 @@ interface Props {
   readonly onAdd: () => void;
   readonly onCamera?: () => void;
   readonly onSample?: () => void;
-  readonly busy?: boolean;
 }
 
-export function EmptyState({ tx, onAdd, onCamera, onSample, busy = false }: Props) {
+export function EmptyState({ tx, onAdd, onCamera, onSample }: Props) {
   return (
     <div className="empty">
       <p className="empty-lead">{onCamera ? tx.emptyTouch : tx.emptyDrop}</p>
@@ -27,7 +26,7 @@ export function EmptyState({ tx, onAdd, onCamera, onSample, busy = false }: Prop
         )}
       </div>
       {onSample && (
-        <button type="button" className="linklike sample-link" disabled={busy} onClick={onSample}>
+        <button type="button" className="linklike sample-link" onClick={onSample}>
           {tx.trySample}
         </button>
       )}

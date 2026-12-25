@@ -147,10 +147,6 @@ export function CaptureView(props: Props) {
     if (result) setSize(sourceSize(result));
   }, [result]);
 
-  useEffect(() => {
-    focusAfterExtract.current = false;
-  }, [url]);
-
   // The Extract button goes away once the plot is ready, so keyboard focus moves to the Clean plot tab.
   useEffect(() => {
     if (!focusAfterExtract.current || extracting) return;

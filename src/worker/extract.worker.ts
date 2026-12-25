@@ -2,18 +2,16 @@ import { analyzeBodeBatch, analyzePngBytes } from '../core/pipeline.js';
 import type { BodeCaptureInput, BodeOverrides } from '../core/pipeline.js';
 import type { BodeGateOptions, BodeResult, ExtractionOverrides, ExtractionResult } from '../core/types.js';
 
-type RequestId = number | string;
-
 export type WorkerRequest =
-  | { readonly type: 'analyze-single'; readonly id: RequestId; readonly bytes: Uint8Array;
+  | { readonly type: 'analyze-single'; readonly id: number; readonly bytes: Uint8Array;
       readonly fileName: string; readonly overrides?: ExtractionOverrides }
-  | { readonly type: 'analyze-bode'; readonly id: RequestId; readonly captures: readonly BodeCaptureInput[];
+  | { readonly type: 'analyze-bode'; readonly id: number; readonly captures: readonly BodeCaptureInput[];
       readonly options?: BodeGateOptions; readonly overrides?: BodeOverrides };
 
 export type WorkerResponse =
-  | { readonly type: 'analyze-single'; readonly id: RequestId; readonly ok: true; readonly result: ExtractionResult }
-  | { readonly type: 'analyze-bode'; readonly id: RequestId; readonly ok: true; readonly result: BodeResult }
-  | { readonly type: WorkerRequest['type']; readonly id: RequestId; readonly ok: false; readonly error: string };
+  | { readonly type: 'analyze-single'; readonly id: number; readonly ok: true; readonly result: ExtractionResult }
+  | { readonly type: 'analyze-bode'; readonly id: number; readonly ok: true; readonly result: BodeResult }
+  | { readonly type: WorkerRequest['type']; readonly id: number; readonly ok: false; readonly error: string };
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 

@@ -461,6 +461,8 @@ test('audits all ten bundled Siglent sweep captures by frequency, gain, phase, a
     expect(point.frequencySource).toBe('scope');
     expect(point.frequencyHz).toBeCloseTo(expected.measureBarFrequencyHz, 5);
     expect(Math.abs(point.cycles - expected.cycles)).toBeLessThan(0.015);
+    expect(Math.abs(point.vinVpp! - expected.vinVppSineFit) / expected.vinVppSineFit).toBeLessThanOrEqual(0.03);
+    expect(Math.abs(point.voutVpp! - expected.voutVppSineFit) / expected.voutVppSineFit).toBeLessThanOrEqual(0.03);
     expect(Math.abs(point.gainDb! - expected.gainDbSineFit)).toBeLessThan(0.15);
     expect(Math.abs(point.phaseDeg! - expected.phaseDeg)).toBeLessThan(0.15);
     expect(point.r2In).toBeGreaterThan(0.995);

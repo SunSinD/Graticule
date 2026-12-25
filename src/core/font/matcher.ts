@@ -50,5 +50,5 @@ export function parseQuantity(text: string): { readonly value: number; readonly 
   if (!match) return null;
   const unit = match[2]!;
   const value = Number(match[1]!.replace(',', '.')) * unitFactors[unit]!;
-  return Number.isFinite(value) ? { value, unit } : null;
+  return Number.isFinite(value) ? { value, unit: unit.replace(/^[pnumkM](?=.)/, '') } : null;
 }

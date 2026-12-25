@@ -22,6 +22,16 @@ async function trackCspViolations(page: import('@playwright/test').Page): Promis
   });
 }
 
+function trackErrors(page: import('@playwright/test').Page): { pageErrors: string[]; consoleErrors: string[] } {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  return { pageErrors, consoleErrors };
+}
+
 test('portable file loads and extracts without page or console errors', async ({ browser }) => {
   test.skip(!fs.existsSync(portable), `Skipping portable E2E: ${portable} is not built.`);
   const context = await browser.newContext();
@@ -30,12 +40,7 @@ test('portable file loads and extracts without page or console errors', async ({
   await page.addInitScript(() => {
     indexedDB.open = () => { throw new DOMException('Storage unavailable', 'SecurityError'); };
   });
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
+  const { pageErrors, consoleErrors } = trackErrors(page);
   await trackCspViolations(page);
 
   await page.goto(pathToFileURL(portable).href);
@@ -55,43 +60,11 @@ test('portable file loads and extracts without page or console errors', async ({
   await context.close();
 });
 
-test('first visit becomes available offline and extracts after reload', async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
-
-  await page.goto('/');
-  await expect(page.locator('[data-testid="file-input"]')).toBeAttached();
-  await expect(page.getByRole('link', { name: 'Offline copy' })).toBeVisible();
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
-  await context.setOffline(true);
-  await page.reload({ waitUntil: 'domcontentloaded' });
-
-  await page.locator('[data-testid="file-input"]').setInputFiles([sample]);
-  await page.getByRole('button', { name: 'Extract', exact: true }).click();
-  await expect(page.locator('.paper svg')).toBeVisible({ timeout: 10_000 });
-  expect(pageErrors).toEqual([]);
-  expect(consoleErrors).toEqual([]);
-  await context.close();
-});
-
 test('Try a sample works in the portable file over file:// with no CSP or console errors', async ({ browser }) => {
   test.skip(!fs.existsSync(portable), `Skipping portable E2E: ${portable} is not built.`);
   const context = await browser.newContext();
   const page = await context.newPage();
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
+  const { pageErrors, consoleErrors } = trackErrors(page);
   await trackCspViolations(page);
 
   await page.goto(pathToFileURL(portable).href);
@@ -109,12 +82,7 @@ test('Try a sample works in the portable file over file:// with no CSP or consol
 test('Try a sample works offline after the first visit', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
+  const { pageErrors, consoleErrors } = trackErrors(page);
 
   await page.goto('/');
   await expect(page.locator('[data-testid="file-input"]')).toBeAttached();
@@ -151,13 +119,8 @@ test('portable HTML over HTTP loads and extracts with no 404 or CSP errors', asy
 
   const context = await browser.newContext();
   const page = await context.newPage();
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
+  const { pageErrors, consoleErrors } = trackErrors(page);
   const badResponses: number[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
   page.on('response', (response) => {
     if (response.status() >= 400) badResponses.push(response.status());
   });
@@ -182,12 +145,7 @@ test('portable file extracts a ten-capture Bode batch without errors', async ({ 
   test.skip(!fs.existsSync(portable), `Skipping portable E2E: ${portable} is not built.`);
   const context = await browser.newContext();
   const page = await context.newPage();
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
+  const { pageErrors, consoleErrors } = trackErrors(page);
   await trackCspViolations(page);
 
   await page.goto(pathToFileURL(portable).href);
@@ -206,12 +164,7 @@ test('portable file runs the math, XY and FFT views and the zip report from inli
   test.skip(!fs.existsSync(portable), `Skipping portable E2E: ${portable} is not built.`);
   const context = await browser.newContext();
   const page = await context.newPage();
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
+  const { pageErrors, consoleErrors } = trackErrors(page);
   await trackCspViolations(page);
 
   await page.goto(pathToFileURL(portable).href);
@@ -692,8 +645,7 @@ test('a failed install under the active cache name keeps the working cache', asy
   });
 });
 
-test('history frees old captures in their own transaction under a real 1 MiB Chromium quota', async ({ browser, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Quota override needs the Chromium DevTools protocol.');
+async function historyBundle(): Promise<string> {
   const bundle = await esbuild.build({
     entryPoints: [path.resolve(root, 'src/ui/history.ts')],
     bundle: true,
@@ -702,6 +654,12 @@ test('history frees old captures in their own transaction under a real 1 MiB Chr
     target: 'es2022',
     write: false,
   });
+  return bundle.outputFiles[0]!.text;
+}
+
+test('history frees old captures in their own transaction under a real 1 MiB Chromium quota', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Quota override needs the Chromium DevTools protocol.');
+  const bundle = await historyBundle();
   const release = await releaseServer();
   const context = await browser.newContext({ serviceWorkers: 'block' });
   try {
@@ -709,7 +667,7 @@ test('history frees old captures in their own transaction under a real 1 MiB Chr
     const cdp = await context.newCDPSession(page);
     await cdp.send('Storage.overrideQuotaForOrigin', { origin: release.origin, quotaSize: 1024 * 1024 });
     await page.goto(`${release.url}blank.html`);
-    await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
+    await page.addScriptTag({ content: bundle });
     const result = await page.evaluate(async () => {
       const history = (globalThis as unknown as { __graticuleHistory: typeof import('../../src/ui/history') }).__graticuleHistory;
       const store = await history.openHistory();
@@ -765,14 +723,7 @@ test('history frees old captures in their own transaction under a real 1 MiB Chr
 });
 
 test('two tabs under a quota rollback never lose a newer title to the other tab', async ({ browser }) => {
-  const bundle = await esbuild.build({
-    entryPoints: [path.resolve(root, 'src/ui/history.ts')],
-    bundle: true,
-    format: 'iife',
-    globalName: '__graticuleHistory',
-    target: 'es2022',
-    write: false,
-  });
+  const bundle = await historyBundle();
   const helpers = `
     window.__item = (id, size, lastUsed, title) => {
       const bytes = new Uint8Array(size);
@@ -797,7 +748,7 @@ test('two tabs under a quota rollback never lose a newer title to the other tab'
     const second = await context.newPage();
     for (const page of [first, second]) {
       await page.goto(`${release.url}blank.html`);
-      await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
+      await page.addScriptTag({ content: bundle });
       await page.addScriptTag({ content: helpers });
     }
 
@@ -848,8 +799,8 @@ test('two tabs under a quota rollback never lose a newer title to the other tab'
       await w.__r1Deleted;
     });
 
-    const renamePromise = second.evaluate(async () => {
-      const w = globalThis as Win;
+    const evicting = await second.evaluate(async () => {
+      const w = globalThis as Win & { __renamed?: Promise<unknown> };
       const store = await w.__store;
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const req = indexedDB.open('graticule-history', 1);
@@ -862,21 +813,23 @@ test('two tabs under a quota rollback never lose a newer title to the other tab'
         req.onerror = () => reject(req.error);
       });
       db.close();
-      const renamed = await store.put(w.__item('r2', 32 * 1024, 2, 'Newer title'));
-      return { evicting: r1Missing, renamed };
+      w.__renamed = store.put(w.__item('r2', 32 * 1024, 2, 'Newer title'));
+      return r1Missing;
     });
 
-    // Give second a moment to enqueue on the shared Web Lock, then release first's rollback.
-    await second.waitForTimeout(50);
+    await second.waitForFunction(async () => {
+      const { pending } = await navigator.locks.query();
+      return Boolean(pending?.some((lock) => lock.name === 'graticule-history'));
+    });
     await first.evaluate(() => (globalThis as Win & { __resume?: () => void }).__resume?.());
-    const raced = await renamePromise;
+    const renamed = await second.evaluate(() => (globalThis as Win & { __renamed?: Promise<unknown> }).__renamed);
     const huge = await first.evaluate(() => (globalThis as Win).__huge);
     const after = await second.evaluate(async () => {
       const items = await (await (globalThis as Win).__store).loadAll();
       return { ids: items.map((i) => i.id).sort(), title: items.find((i) => i.id === 'r2')?.title };
     });
-    expect(raced.evicting).toBe(true);
-    expect(raced.renamed).toEqual({ ok: true, evicted: [] });
+    expect(evicting).toBe(true);
+    expect(renamed).toEqual({ ok: true, evicted: [] });
     expect(huge).toEqual({ ok: false, evicted: [] });
     expect(after).toEqual({ ids: ['r1', 'r2', 'r3', 'r4'], title: 'Newer title' });
   } finally {

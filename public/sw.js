@@ -146,9 +146,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // A fresh page is never written into this cache: it may point at assets from a newer build,
     // and the new worker caches its own copy when it installs.
-    const cachedPage = async () =>
-      (await matchIn(OWN_CACHE, './index.html', { ignoreSearch: true, ignoreVary: true }))
-      || (await matchIn(OWN_CACHE, './', { ignoreSearch: true, ignoreVary: true }));
+    const cachedPage = () => matchIn(OWN_CACHE, './index.html', { ignoreSearch: true, ignoreVary: true });
     // Once the new page is the only open window, no tab can still need an older build. A new tab
     // opened next to an old one is not listed until it is ready, so this waits for it first.
     // While a newer build installs or waits, its cache is left alone, before and after the wait.

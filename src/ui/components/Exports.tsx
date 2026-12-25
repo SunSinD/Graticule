@@ -1,6 +1,7 @@
-import { forwardRef, useState } from 'react';
+import { forwardRef } from 'react';
 import type { TableFormat } from '../../core/export/table';
 import type { Dict } from '../i18n';
+import { DraftInput } from './DraftInput';
 
 export interface ExportSource {
   readonly baseName: string;
@@ -28,37 +29,10 @@ interface Props {
 }
 
 function TitleInput({ tx, field, disabled }: { tx: Dict; field: TitleField; disabled: boolean }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = (): void => {
-    if (draft === null) return;
-    const next = draft.trim().slice(0, 120);
-    setDraft(null);
-    if (next !== field.value) field.onCommit(next);
-  };
   return (
     <label className="title-field">
       <span>{tx.title}</span>
-      <input
-        type="text"
-        value={draft ?? field.value}
-        placeholder={field.placeholder}
-        disabled={disabled}
-        maxLength={120}
-        onFocus={() => setDraft(field.value)}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            e.currentTarget.blur();
-          } else if (e.key === 'Escape') {
-            // Reverts but keeps focus, so Tab still moves to the next control.
-            e.preventDefault();
-            e.stopPropagation();
-            setDraft(field.value);
-          }
-        }}
-      />
+      <DraftInput value={field.value} placeholder={field.placeholder} disabled={disabled} maxLength={120} onCommit={field.onCommit} />
     </label>
   );
 }

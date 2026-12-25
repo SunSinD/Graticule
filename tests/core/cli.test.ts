@@ -4,39 +4,17 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crc32, deflateSync } from 'node:zlib';
 import { afterAll, describe, expect, test } from 'vitest';
 import { renderWaveformCsv } from '../../src/core/export/csv.js';
 import { GRATICULE_VERSION } from '../../src/core/export/format.js';
 import { analyzePngBytes } from '../../src/core/pipeline.js';
 import { decodePng } from '../../src/core/png.js';
-import { encodeBmp24, sample } from './fixtures.js';
+import { encodeBmp24, png, sample } from './fixtures.js';
 
 const root = mkdtempSync(join(tmpdir(), 'graticule-cli-'));
 const cliPath = fileURLToPath(new URL('../../src/cli/index.ts', import.meta.url));
 const input = join(root, 'capture.png');
 writeFileSync(input, sample('sine_schmitt.png'));
-
-function encodePng(width: number, height: number, rgb: (x: number, y: number) => readonly [number, number, number]): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const raw = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) raw.set(rgb(x, y), y * (width * 3 + 1) + 1 + x * 3);
-  }
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
-    chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-}
 
 const uartInput = join(root, 'uart.png');
 {
@@ -45,10 +23,14 @@ const uartInput = join(root, 'uart.png');
   for (const byte of [0x41, 0x3d]) bits.push(0, ...Array.from({ length: 8 }, (_, i) => byte >> i & 1), 1);
   while (bits.length * px < 1001) bits.push(1);
   const level = (x: number) => bits[Math.floor(x / px)] ? 100 : 130;
-  writeFileSync(uartInput, encodePng(1001, 221, (x, y) => {
-    const low = Math.min(level(x), level(Math.max(0, x - 1))), high = Math.max(level(x), level(Math.max(0, x - 1)));
-    return y >= low && y <= high ? [255, 255, 0] : [0, 0, 0];
-  }));
+  const raw = new Uint8Array((1001 * 3 + 1) * 221);
+  for (let y = 0; y < 221; y++) {
+    for (let x = 0; x < 1001; x++) {
+      const low = Math.min(level(x), level(Math.max(0, x - 1))), high = Math.max(level(x), level(Math.max(0, x - 1)));
+      if (y >= low && y <= high) raw.set([255, 255, 0], y * (1001 * 3 + 1) + 1 + x * 3);
+    }
+  }
+  writeFileSync(uartInput, png({ width: 1001, height: 221, depth: 8, color: 2, scanlines: raw }));
 }
 
 const cli = (...args: string[]) => spawnSync(process.execPath, ['--import', 'tsx', cliPath, ...args], {
@@ -235,7 +217,6 @@ describe('command line', () => {
     const result = cli(flag);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe(`${GRATICULE_VERSION}\n`);
-    expect(GRATICULE_VERSION).toBe('2.0.10');
     expect(cli('--help').stdout).toContain('--version | -v');
   });
 

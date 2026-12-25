@@ -1,4 +1,5 @@
 import { formatEng } from './format.js';
+import { escapeXml } from './svg.js';
 import type { Locale, PlotTheme } from '../types.js';
 
 export interface AnalysisPlotOptions {
@@ -14,9 +15,7 @@ interface AxisTick {
   readonly label: string;
 }
 
-export const xml = (str: string) => str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '').replace(/[&<>"']/g, char => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
-})[char]!);
+export const xml = escapeXml;
 export const point = (value: number) => Number(value.toFixed(3));
 
 export function niceCeiling125(value: number): number {

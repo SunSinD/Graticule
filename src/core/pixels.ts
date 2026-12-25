@@ -21,6 +21,12 @@ export function pixelMatches(image: RgbaImage, x: number, y: number, predicate: 
     && predicate(image.data[index]!, image.data[index + 1]!, image.data[index + 2]!);
 }
 
+export function packedRgb(image: RgbaImage, x: number, y: number): number {
+  const index = at(image, x, y);
+  if (image.data[index + 3]! < MIN_VISIBLE_ALPHA) return -1;
+  return (image.data[index]! << 16) | (image.data[index + 1]! << 8) | image.data[index + 2]!;
+}
+
 export function hueDegrees(r: number, g: number, b: number, high: number, spread: number): number {
   return 60 * (high === r ? (g - b) / spread + (g < b ? 6 : 0)
     : high === g ? 2 + (b - r) / spread : 4 + (r - g) / spread);

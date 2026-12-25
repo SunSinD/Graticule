@@ -174,6 +174,14 @@ describe('analysis warnings', () => {
     expect(html).not.toContain('uncalibrated_timebase');
   });
 
+  test('the FFT block shows a dash for a THD reason it does not know', () => {
+    const spectrum = {
+      channel: 'C1', fundamental: null, thdPct: null, thdReason: 'new_reason', thdBelowFloor: false, harmonics: [], warnings: [],
+    } as unknown as SpectrumResult;
+    const html = renderToStaticMarkup(createElement(MeasurementsPanel, { tx: t('en'), locale: 'en', result: null, spectrum }));
+    expect(html).toContain('<dt>THD</dt><dd>—</dd>');
+  });
+
   test.each(['en', 'fr'] as const)('the math card lists math warnings as notes in %s', (locale: Locale) => {
     const result = analyzePngBytes(sample('sine_schmitt.png'), 'sine_schmitt.png');
     const config: MathConfig = { a: 'C1', b: 'C2', op: 'sub' };
@@ -181,13 +189,31 @@ describe('analysis warnings', () => {
     expect(math).not.toBeNull();
     const field = { config, result: { ...math!, warnings: ['mismatched_math_scale', 'math_low_swing'] }, onChange: noop };
     const html = renderToStaticMarkup(
-      createElement(ScaleControls, { tx: t(locale), locale, result, overrides: {}, disabled: false, onOverrides: noop, math: field }),
+      createElement(ScaleControls, { tx: t(locale), locale, result, overrides: {}, onOverrides: noop, math: field }),
     );
     const notes = html.match(/<p class="note" data-testid="math-warning">[^<]*<\/p>/g) ?? [];
     expect(notes).toHaveLength(2);
     expect(html).not.toContain('mismatched_math_scale');
     expect(html).not.toContain('math_low_swing');
   });
+});
+
+test('the scope comparison and gap list use the custom channel labels', () => {
+  const result = analyzePngBytes(sample('sine_schmitt.png'), 'sine_schmitt.png');
+  const [first, ...rest] = result.traces;
+  const trace = { ...first!, samples: first!.samples.map((s, i) => (i === 0 ? { ...s, status: 'unresolved' as const } : s)) };
+  const comparison = { channel: 'C1' as const, metric: 'vpp', scopeValue: 1, graticuleValue: 1.1, delta: 0.1, deltaPct: 10, unit: 'V' };
+  const html = renderToStaticMarkup(
+    createElement(MeasurementsPanel, {
+      tx: t('en'),
+      locale: 'en',
+      result: { ...result, traces: [trace, ...rest], comparisons: [comparison] },
+      labels: { C1: 'Vin' },
+    }),
+  );
+  expect(html).toContain('<th scope="row">Vin Vpp</th>');
+  expect(html).toContain('<dt>Gaps Vin</dt>');
+  expect(html).not.toContain('C1');
 });
 
 describe('accessible names', () => {
@@ -320,8 +346,6 @@ describe('offline copy link', () => {
 describe('wording', () => {
   test('English spells recognized like analyzed, French uses the agreed terms', () => {
     expect(JSON.stringify(DICTS.en)).not.toContain('recognised');
-    expect(DICTS.fr.modeBode).toBe('Série Bode');
-    expect(DICTS.fr.fallback.digital_only).toBe('Seuls des canaux numériques ont été trouvés.');
     expect(DICTS.fr.fallback.manual_profile).toBe('Mode universel choisi à la main.');
     expect(DICTS.en.tooManyImages(50, 3)).toBe('Only the first 50 images were added. 3 images were left out.');
     expect(DICTS.fr.tooManyImages(50, 1)).toBe('Seules les 50 premières images ont été ajoutées. 1 image a été laissée de côté.');

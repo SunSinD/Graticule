@@ -323,12 +323,6 @@ td.num,
 .btn.ghost {
   border-color: transparent;
   background: transparent;
-  justify-content: flex-start;
-  padding: 0 8px;
-}
-
-.btn.ghost:hover {
-  background: var(--hover);
 }
 
 .linklike {
@@ -405,10 +399,6 @@ select:disabled {
   color: var(--muted);
 }
 
-.field > label {
-  color: var(--muted);
-}
-
 .stepper {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) 32px;
@@ -454,17 +444,6 @@ select:disabled {
 input.tiny {
   width: 48px;
   text-align: right;
-}
-
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.stack .btn {
-  justify-content: flex-start;
 }
 
 .row2 {
@@ -679,10 +658,6 @@ input.tiny {
   min-width: 0;
   padding: 0 4px;
   font-size: 12px;
-}
-
-.channel.off .field {
-  opacity: 0.6;
 }
 
 .channel .field:last-child {
@@ -1236,12 +1211,6 @@ input.tiny {
   text-align: center;
 }
 
-.paper svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
 .bode {
   display: flex;
   flex-direction: column;
@@ -1531,7 +1500,6 @@ input.tiny {
   }
 
   .btn.wide-only,
-  .app.mode-empty .zone.right,
   .app.no-history .zone.left {
     display: none;
   }

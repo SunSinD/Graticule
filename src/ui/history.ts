@@ -235,10 +235,8 @@ function validStored(v: unknown): v is StoredItem {
     typeof v.name === 'string' &&
     v.bytes instanceof Uint8Array &&
     v.bytes.length > 0 &&
-    typeof v.addedAt === 'number' &&
-    Number.isFinite(v.addedAt) &&
-    typeof v.lastUsed === 'number' &&
-    Number.isFinite(v.lastUsed)
+    isFiniteNumber(v.addedAt) &&
+    isFiniteNumber(v.lastUsed)
   );
 }
 
@@ -309,6 +307,19 @@ function loadValid(records: readonly unknown[]): HistoryItem[] {
   return out;
 }
 
+/** Splits one listing into the captures to keep, the extra ones and the cursor records of each capture. */
+function splitRecords(records: readonly unknown[]) {
+  const sidesById = new Map<string, CursorRecord[]>();
+  for (const r of records) {
+    if (!isCursorRecord(r)) continue;
+    const id = sideItemId(r);
+    sidesById.set(id, [...(sidesById.get(id) ?? []), r]);
+  }
+  const valid = records.filter(validStored).sort((a, b) => b.lastUsed - a.lastUsed);
+  const kept = valid.slice(0, HISTORY_LIMIT);
+  return { kept, extra: valid.slice(HISTORY_LIMIT), keptById: new Map(kept.map((r) => [r.id, r])), sidesById };
+}
+
 function withCursors(record: StoredItem, cursors: PlotCursors | null, rev?: number): StoredItem {
   const { cursors: _old, cursorsAt: oldRev, ...rest } = record;
   const at = rev ?? oldRev;
@@ -354,37 +365,6 @@ function mergeOnDisk(record: StoredItem, base: StoredItem | undefined, onDisk: S
   };
 }
 
-function memoryStore(): HistoryStore {
-  const map = new Map<string, StoredItem>();
-  return {
-    persistent: false,
-    loadAll: async () => loadValid([...map.values()]),
-    put: async (item, _protectedIds, options) => {
-      if (options?.existing && !map.has(item.id)) return { ok: false, evicted: [], gone: true };
-      map.set(item.id, toStored(item));
-      return { ok: true, evicted: [] };
-    },
-    updateMeta: async (id, patch) => {
-      const prev = map.get(id);
-      if (!prev) return false;
-      map.set(id, { ...prev, ...patch });
-      return true;
-    },
-    updateCursors: async (id, cursors, _urgent, rev = nextRev()) => {
-      const prev = map.get(id);
-      if (!prev) return false;
-      if (revOf(prev) <= rev) map.set(id, withCursors(prev, cursors, rev));
-      return true;
-    },
-    remove: async (id) => {
-      map.delete(id);
-    },
-    clear: async () => {
-      map.clear();
-    },
-  };
-}
-
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
@@ -414,35 +394,10 @@ function isQuota(e: unknown): boolean {
   return e.name === 'QuotaExceededError' || e.code === 22 || e.name === 'NS_ERROR_DOM_QUOTA_REACHED';
 }
 
-/** Runs the work in one transaction and resolves only after it commits. */
-function commit(db: IDBDatabase, mode: IDBTransactionMode, work: (store: IDBObjectStore) => void, now = false): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let t: IDBTransaction | undefined;
-    try {
-      t = db.transaction(STORE, mode);
-      work(t.objectStore(STORE));
-      // Commits right away so a write started as the page closes is not lost.
-      if (now && typeof t.commit === 'function') t.commit();
-    } catch (e) {
-      // Without this, deletes queued before the error would still commit on their own.
-      try {
-        t?.abort();
-      } catch {
-        /* already finished */
-      }
-      reject(e);
-      return;
-    }
-    const done = t;
-    done.oncomplete = () => resolve();
-    done.onabort = () => reject(done.error ?? new Error('IndexedDB transaction aborted'));
-  });
-}
-
 /**
  * Starts the reads from `read`, then lets `decide` write once they are all back, all in one
  * transaction, and resolves once it commits, so nothing can change those records between the read
- * and the write.
+ * and the write. With no reads, the writes start and commit before this returns.
  */
 function readThenWrite(
   db: IDBDatabase,
@@ -467,6 +422,7 @@ function readThenWrite(
       const run = (): void => {
         try {
           decide(store, reqs.map((r) => r.result));
+          // Commits right away so a write started as the page closes is not lost.
           if (typeof live.commit === 'function') live.commit();
         } catch (e) {
           fail(e);
@@ -651,32 +607,30 @@ export function idbStore(db: IDBDatabase): HistoryStore {
       }
     }
     const notRestored: string[] = [];
-    if (deleted.length) {
-      // Restore one record per transaction, newest first: a single batch put of every deleted
-      // record can exceed a tight Chromium LevelDB quota even when each record fits on its own.
-      // A capture saved again meanwhile by another tab is newer and is kept. So is any cursor record
-      // written meanwhile, maybe by a pagehide in another tab, since it has its own key.
-      for (const { victim, sides, clearedAtEviction } of [...deleted].reverse()) {
-        let restored = false;
-        for (const waitMs of [0, 25, 75]) {
-          if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
-          try {
-            await readItem(db, victim.id, (store, now, sidesNow, cleared) => {
-              // Skip the entire rollback when history was cleared again after this victim was evicted.
-              if (cleared && cleared.token !== clearedAtEviction) return;
-              if (!now) store.put(victim);
-              const floor = now ? revOf(now) : -1;
-              const present = new Set(sidesNow.map((side) => side.id));
-              for (const side of sides) if (!present.has(side.id) && sideRev(side) > floor) store.put(side);
-            });
-            restored = true;
-            break;
-          } catch (e) {
-            if (!isQuota(e)) break;
-          }
+    // Restore one record per transaction, newest first: a single batch put of every deleted
+    // record can exceed a tight Chromium LevelDB quota even when each record fits on its own.
+    // A capture saved again meanwhile by another tab is newer and is kept. So is any cursor record
+    // written meanwhile, maybe by a pagehide in another tab, since it has its own key.
+    for (const { victim, sides, clearedAtEviction } of [...deleted].reverse()) {
+      let restored = false;
+      for (const waitMs of [0, 25, 75]) {
+        if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+        try {
+          await readItem(db, victim.id, (store, now, sidesNow, cleared) => {
+            // Skip the entire rollback when history was cleared again after this victim was evicted.
+            if (cleared && cleared.token !== clearedAtEviction) return;
+            if (!now) store.put(victim);
+            const floor = now ? revOf(now) : -1;
+            const present = new Set(sidesNow.map((side) => side.id));
+            for (const side of sides) if (!present.has(side.id) && sideRev(side) > floor) store.put(side);
+          });
+          restored = true;
+          break;
+        } catch (e) {
+          if (!isQuota(e)) break;
         }
-        if (!restored) notRestored.push(victim.id);
       }
+      if (!restored) notRestored.push(victim.id);
     }
     return missing ? { ...gone, evicted: notRestored } : { ok: false, evicted: notRestored };
   };
@@ -701,14 +655,6 @@ export function idbStore(db: IDBDatabase): HistoryStore {
       return false;
     }
   };
-  const update = async (work: (store: IDBObjectStore) => void): Promise<boolean> => {
-    try {
-      await commit(db, 'readwrite', work);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   return {
     persistent: true,
     loadAll: () =>
@@ -716,16 +662,7 @@ export function idbStore(db: IDBDatabase): HistoryStore {
         const all = await request(tx('readonly').getAll() as IDBRequest<unknown[]>);
         const seenClear = all.map(asClear).find(Boolean);
         if (seenClear) knownClear = seenClear.token;
-        const late = new Map<string, CursorRecord[]>();
-        for (const r of all) {
-          if (!isCursorRecord(r)) continue;
-          const id = sideItemId(r);
-          late.set(id, [...(late.get(id) ?? []), r]);
-        }
-        const valid = all.filter(validStored).sort((a, b) => b.lastUsed - a.lastUsed);
-        const kept = valid.slice(0, HISTORY_LIMIT);
-        const extra = valid.slice(HISTORY_LIMIT);
-        const keptById = new Map(kept.map((r) => [r.id, r]));
+        const { kept, extra, keptById, sidesById: late } = splitRecords(all);
         // Cursors whose capture was deleted, maybe in another tab, are dropped and never bring it back.
         // So are cursors older than the ones the capture already holds, and older moves of the same capture.
         const isStale = (side: CursorRecord, capture: StoredItem | undefined, sides: readonly CursorRecord[]): boolean =>
@@ -741,23 +678,14 @@ export function idbStore(db: IDBDatabase): HistoryStore {
               db,
               (store) => [store.getAll()],
               (store, [liveAll]) => {
-                const records = Array.isArray(liveAll) ? liveAll : [];
-                const liveValid = records.filter(validStored).sort((a, b) => b.lastUsed - a.lastUsed);
-                const liveExtra = liveValid.slice(HISTORY_LIMIT);
-                const liveKeptById = new Map(liveValid.slice(0, HISTORY_LIMIT).map((r) => [r.id, r]));
-                const liveSidesById = new Map<string, CursorRecord[]>();
-                for (const r of records) {
-                  if (!isCursorRecord(r)) continue;
-                  const id = sideItemId(r);
-                  liveSidesById.set(id, [...(liveSidesById.get(id) ?? []), r]);
-                }
-                for (const e of liveExtra) {
+                const live = splitRecords(Array.isArray(liveAll) ? liveAll : []);
+                for (const e of live.extra) {
                   store.delete(e.id);
-                  for (const side of liveSidesById.get(e.id) ?? []) store.delete(side.id);
+                  for (const side of live.sidesById.get(e.id) ?? []) store.delete(side.id);
                 }
                 for (const id of staleIds) {
-                  const captureNow = liveKeptById.get(id);
-                  const sidesNow = liveSidesById.get(id) ?? [];
+                  const captureNow = live.keptById.get(id);
+                  const sidesNow = live.sidesById.get(id) ?? [];
                   const seen = late.get(id) ?? [];
                   for (const side of sidesNow) {
                     const unchanged = seen.some((s) => s.id === side.id && sideRev(s) === sideRev(side));
@@ -780,12 +708,13 @@ export function idbStore(db: IDBDatabase): HistoryStore {
     put: (item, protectedIds = new Set(), options) => serial(() => put(item, protectedIds, options?.existing === true)),
     updateMeta: (id, patch) =>
       serial(() =>
-        update((store) => {
-          const req = store.get(id);
-          req.onsuccess = () => {
-            if (validStored(req.result)) store.put({ ...req.result, ...patch });
-          };
-        }),
+        readThenWrite(
+          db,
+          (store) => [store.get(id)],
+          (store, [item]) => {
+            if (validStored(item)) store.put({ ...item, ...patch });
+          },
+        ).then(() => true, () => false),
       ),
     updateCursors: (id, cursors, urgent = false, rev = nextRev()) => {
       // Which save wins is decided by the revisions on disk, so it also holds across tabs, and an
@@ -796,7 +725,7 @@ export function idbStore(db: IDBDatabase): HistoryStore {
       // It touches nothing else in the capture and never waits on `serial`, so it cannot deadlock.
       const prev = queue;
       const record: CursorRecord = { id: cursorKey(id, rev), itemId: id, cursors, updatedAt: rev };
-      const direct = commit(db, 'readwrite', (store) => store.put(record), true).then(() => true, () => false);
+      const direct = readThenWrite(db, () => [], (store) => store.put(record)).then(() => true, () => false);
       queue = prev.then(() => direct, () => direct).catch(() => undefined);
       return direct;
     },
@@ -817,26 +746,20 @@ export function idbStore(db: IDBDatabase): HistoryStore {
         knownClear = marker.token;
         bases.clear();
         return safe(() =>
-          commit(
+          readThenWrite(
             db,
-            'readwrite',
+            () => [],
             (store) => {
               store.clear();
               store.put(marker);
             },
-            true,
           ),
         );
       }),
   };
 }
 
+/** Rejects when IndexedDB is missing or blocked, as in sandboxed frames and some private modes. */
 export async function openHistory(): Promise<HistoryStore> {
-  try {
-    // Reading indexedDB itself can throw in sandboxed frames and some private modes.
-    if (typeof indexedDB === 'undefined' || !indexedDB) return memoryStore();
-    return idbStore(await openDb());
-  } catch {
-    return memoryStore();
-  }
+  return idbStore(await openDb());
 }

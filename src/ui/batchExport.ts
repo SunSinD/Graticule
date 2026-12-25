@@ -3,7 +3,7 @@ import type { Zippable } from 'fflate';
 import { renderWaveformCsv } from '../core/export/csv.js';
 import { escapeXml, renderWaveformSvg } from '../core/export/svg.js';
 import { renderMeasurementsTable } from '../core/export/table.js';
-import type { ChannelId, ExtractionResult, Locale, MathTraceResult } from '../core/types.js';
+import type { ChannelId, ExtractionOverrides, ExtractionResult, Locale, MathTraceResult } from '../core/types.js';
 import { baseName, stripImageExt, svgToPng } from './download.js';
 import { formatWarning } from './i18n.js';
 
@@ -13,7 +13,7 @@ export interface BatchExportEntry {
   readonly channelLabels?: Partial<Record<ChannelId, string>>;
   readonly result: ExtractionResult;
   readonly math?: MathTraceResult | null;
-  readonly pngBytes?: Uint8Array;
+  readonly overrides?: ExtractionOverrides;
 }
 
 export interface BatchExportOptions {
@@ -67,8 +67,10 @@ function latexText(text: string): string {
 }
 
 /** Explains an empty plot and table when the capture has no analog trace to show. */
-export function emptyCaptureNote(result: ExtractionResult, locale: Locale): string | null {
-  const warnings = result.detection.warnings;
+export function emptyCaptureNote(result: ExtractionResult, locale: Locale, overrides?: ExtractionOverrides): string | null {
+  const { warnings, digitalOnly } = result.detection;
+  // Channels the user turned off leave no trace either, but the capture does have them.
+  if (!digitalOnly && Object.values(overrides?.channels ?? {}).some(channel => channel.enabled === false)) return null;
   if (warnings.length === 0 || result.traces.some(trace => trace.settings.enabled)) return null;
   const reasons = [...new Set(warnings.map(w => formatWarning(w, locale)))].join(' ');
   return locale === 'fr'
@@ -85,9 +87,7 @@ export async function buildBatchReportZip(
   entries: readonly BatchExportEntry[],
   options: BatchExportOptions,
 ): Promise<Uint8Array> {
-  const { locale } = options;
-  const renderPng = options.renderPng
-    ?? (typeof document !== 'undefined' && typeof Image !== 'undefined' ? svgToPngBytes : undefined);
+  const { locale, renderPng } = options;
   const sorted = entries.map(entry => ({ entry, title: entry.title?.trim() || entry.fileName }))
     .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
   const files: Zippable = {};
@@ -114,10 +114,10 @@ export async function buildBatchReportZip(
   for (const [index, { entry, title }] of sorted.entries()) {
     const { result, channelLabels } = entry;
     const math = entry.math ?? null;
-    const note = emptyCaptureNote(result, locale);
+    const note = emptyCaptureNote(result, locale, entry.overrides);
     const path = 'captures/' + uniqueStem(title, stems);
     const svg = renderWaveformSvg(result, { theme: 'light', locale, title, channelLabels, math });
-    const png = entry.pngBytes ?? await renderPng?.(svg);
+    const png = await renderPng?.(svg);
     const figure = path + (png ? '.png' : '.svg');
     files[path + '.svg'] = strToU8(svg);
     if (png) files[figure] = [png, { level: 0 }];

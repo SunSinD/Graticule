@@ -27,8 +27,6 @@ jobs:
       - run: npm run build:portable
         timeout-minutes: 10
       - name: Validate release tag
-        env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           node --input-type=module -e "import fs from 'node:fs'; const expected = 'v' + JSON.parse(fs.readFileSync('package.json', 'utf8')).version; if (process.env.GITHUB_REF_NAME !== expected) throw new Error('Release tag does not match package.json version (expected ' + expected + ')'); const heading = '# Graticule ' + expected.slice(1); const firstLine = fs.readFileSync('RELEASE_NOTES.md', 'utf8').split('\n')[0].trim(); if (firstLine !== heading) throw new Error('RELEASE_NOTES.md line 1 must be ' + heading + ' (found ' + firstLine + ')');"
       - run: npm run verify:parity

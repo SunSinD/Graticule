@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { Locale } from '../../core/types';
-import { formatEng, parseNumber, stepScale125 } from '../i18n';
+import { formatEng, parseEngineering, stepScale125 } from '../i18n';
 
 interface Props {
   readonly id: string;
@@ -52,7 +52,7 @@ export function unitFits(text: string, unit: Unit): boolean {
 
 /** Parses a typed scale, refusing a unit from another kind of field. */
 export function parseScale(text: string, unit: Unit): number | null {
-  return unitFits(text, unit) ? parseNumber(text) : null;
+  return unitFits(text, unit) ? parseEngineering(text) : null;
 }
 
 /** The next 1 2 5 step, kept inside the range the field accepts. */

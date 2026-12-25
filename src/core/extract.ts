@@ -1,8 +1,8 @@
-import { scaleOffset } from './dsp.js';
+import { median, scaleOffset } from './dsp.js';
 import { CURSOR, OVERLAY } from './mask.js';
 import type { OverlayMask } from './mask.js';
 import type { ScopeMetadata } from './ocr.js';
-import { at, CHANNELS, channelColor, MIN_VISIBLE_ALPHA, pixelMatches } from './pixels.js';
+import { at, CHANNELS, channelColor, MIN_VISIBLE_ALPHA, packedRgb, pixelMatches } from './pixels.js';
 import type { ChannelColor, PixelPredicate } from './pixels.js';
 import { colorsFor, getNativeProfile, invertTraceColors, makeGrid } from './profiles.js';
 import type { ChannelId, ChannelSettings, ChannelTrace, ExtractionOverrides, GapStatus, GridGeometry, ProfileDetection,
@@ -179,12 +179,6 @@ function strongestCluster(points: readonly { y: number; weight: number }[]): Clu
   return best;
 }
 
-function median(numbers: number[]): number {
-  if (!numbers.length) return 0;
-  const n = numbers.sort((a, b) => a - b);
-  return (n[Math.floor(n.length / 2)]! + n[Math.floor((n.length - 1) / 2)]!) / 2;
-}
-
 interface TraceColumns {
   readonly channel: ChannelId;
   readonly settings: ChannelSettings;
@@ -299,26 +293,21 @@ function plotAnnotations(image: RgbaImage, detection: ProfileDetection, markers:
     for (const x of vLines.slice(1, -1)) fill(Math.round(x) - 32, bottom - 17, Math.round(x) + 32, bottom - 3);
     // A trigger level arrow can obscure samples along the last few columns.
     const base = right - 1;
-    const packed = (x: number, y: number) => {
-      const i = at(image, x, y);
-      if (image.data[i + 3]! < MIN_VISIBLE_ALPHA) return -1;
-      return (image.data[i]! << 16) | (image.data[i + 1]! << 8) | image.data[i + 2]!;
-    };
     for (let y = top + 3; y <= bottom - 3; y++) {
-      const color = packed(base, y);
+      const color = packedRgb(image, base, y);
       const rgb = [color >> 16, (color >> 8) & 255, color & 255];
       if (Math.max(...rgb) !== 255 || Math.min(...rgb) !== 0
-          || packed(base, y - 3) !== color || packed(base, y + 3) !== color) continue;
+          || packedRgb(image, base, y - 3) !== color || packedRgb(image, base, y + 3) !== color) continue;
       let tip = base;
-      while (tip > Math.max(left, right - 12) && packed(tip - 1, y) === color) tip--;
-      if (base - tip < 3 || packed(tip, y - 2) === color || packed(tip, y + 2) === color) continue;
+      while (tip > Math.max(left, right - 12) && packedRgb(image, tip - 1, y) === color) tip--;
+      if (base - tip < 3 || packedRgb(image, tip, y - 2) === color || packedRgb(image, tip, y + 2) === color) continue;
       let shapeTop = y;
       let shapeBottom = y;
-      while (shapeTop > top && y - shapeTop < 12 && packed(base, shapeTop - 1) === color) shapeTop--;
-      while (shapeBottom < bottom && shapeBottom - y < 12 && packed(base, shapeBottom + 1) === color) shapeBottom++;
+      while (shapeTop > top && y - shapeTop < 12 && packedRgb(image, base, shapeTop - 1) === color) shapeTop--;
+      while (shapeBottom < bottom && shapeBottom - y < 12 && packedRgb(image, base, shapeBottom + 1) === color) shapeBottom++;
       if (Math.abs(shapeTop + shapeBottom - 2 * y) > 2 || shapeBottom - shapeTop >= 18) continue;
       for (let row = shapeTop; row <= shapeBottom; row++) {
-        for (let x = base; x >= tip && packed(x, row) === color; x--) fill(x, row, x, row);
+        for (let x = base; x >= tip && packedRgb(image, x, row) === color; x--) fill(x, row, x, row);
       }
     }
     return pixels;
@@ -416,7 +405,7 @@ export function extractTraces(image: RgbaImage, detection: ProfileDetection, met
     const visible = columns[index]!;
     const settings = pickSettings(channel, index, metadata, overrides, detection, markers, visible.filter(Boolean).length);
     return settings ? [{ channel, settings, clusters: visible,
-      thickness: median(visible.flatMap(cluster => cluster ? [cluster.count] : [])) }] : [];
+      thickness: median(visible.flatMap(cluster => cluster ? [cluster.count] : []).sort((a, b) => a - b)) || 0 }] : [];
   });
 
   const warnings = traces.flatMap(({ channel, settings }) => {

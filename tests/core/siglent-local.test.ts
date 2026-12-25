@@ -159,8 +159,7 @@ describe.skipIf(localFiles.length === 0)('local Siglent SDS2000X Plus capture re
     });
   });
 
-  test('fits local Bode sweep captures cleanly when present', () => {
-    if (sweepResults.length < 5) return;
+  test('fits local Bode sweep captures cleanly', () => {
     const sweep = analyzeBodeBatch(sweepResults);
     expect(sweep.acceptedCount).toBe(sweepResults.length);
     expect(sweep.cutoffHz).not.toBeNull();

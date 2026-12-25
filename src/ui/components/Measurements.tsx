@@ -10,8 +10,8 @@ import type {
 } from '../../core/types';
 import type { SpectrumResult } from '../../core/spectrum';
 import type { XyResult } from '../../core/xy';
-import { formatMetric, metricValue } from '../../core/export/table';
-import { METRIC_UNITS, metricLabel, toMetricKey } from '../../core/export/labels';
+import { deltaText, formatMetric, metricValue } from '../../core/export/table';
+import { METRIC_UNITS, THD_LABELS, metricLabel, toMetricKey } from '../../core/export/labels';
 import type { MetricKey } from '../../core/export/labels';
 import { EMPTY_CELL, METRIC_LABELS, ROW_LABELS, formatEng, formatFixed, formatPercent, formatWarning, gapLabel } from '../i18n';
 import type { Dict, RowKey } from '../i18n';
@@ -24,22 +24,13 @@ function hasValue(m: ChannelMeasurements, key: RowKey): boolean {
   return value !== null && Number.isFinite(value);
 }
 
-function cellText(m: ChannelMeasurements, key: RowKey, locale: Locale): string {
-  const value = metricValue(m, key);
-  const text = formatMetric(value, key, '', locale);
-  if (value === null || !Number.isFinite(value)) return text;
-  if ((key === 'rise' && m.riseLimited) || (key === 'fall' && m.fallLimited)) return `< ${text}`;
-  return text;
-}
-
 const SIGNED_ROWS: ReadonlySet<RowKey> = new Set(['vmax', 'vmin', 'vavg']);
 
-function mathText(math: MathTraceResult, key: RowKey, locale: Locale): string {
-  const m = math.measurement;
+function cellText(m: ChannelMeasurements, key: RowKey, locale: Locale, mathUnit?: string): string {
   const value = metricValue(m, key);
   const text =
-    METRIC_UNITS[key] === 'V'
-      ? formatEng(value, math.unit, locale, { sig: 3, signed: SIGNED_ROWS.has(key) })
+    mathUnit && METRIC_UNITS[key] === 'V'
+      ? formatEng(value, mathUnit, locale, { sig: 3, signed: SIGNED_ROWS.has(key) })
       : formatMetric(value, key, '', locale);
   if (value === null || !Number.isFinite(value)) return text;
   if ((key === 'rise' && m.riseLimited) || (key === 'fall' && m.fallLimited)) return `< ${text}`;
@@ -122,7 +113,7 @@ export function MeasurementsPanel({ tx, locale, result, labels, math = null, xy 
                       {cellText(m, key, locale)}
                     </td>
                   ))}
-                  {math && <td className="r num">{mathText(math, key, locale)}</td>}
+                  {math && <td className="r num">{cellText(math.measurement, key, locale, math.unit)}</td>}
                 </tr>
               ))}
               {ph && (
@@ -142,8 +133,8 @@ export function MeasurementsPanel({ tx, locale, result, labels, math = null, xy 
           </table>
         )}
       </div>
-      {result && <GapList tx={tx} locale={locale} result={result} />}
-      {result && result.comparisons.length > 0 && <Comparison tx={tx} locale={locale} result={result} />}
+      {result && <GapList tx={tx} locale={locale} result={result} label={label} />}
+      {result && result.comparisons.length > 0 && <Comparison tx={tx} locale={locale} result={result} label={label} />}
     </section>
   );
 }
@@ -200,7 +191,7 @@ function XyBlock({ tx, locale, xy, name }: { tx: Dict; locale: Locale; xy: XyRes
 function SpectrumBlock({ tx, locale, spec, name }: { tx: Dict; locale: Locale; spec: SpectrumResult; name: (axis: string) => string }) {
   const thd =
     spec.thdPct === null
-      ? tx.thdReasons[spec.thdReason ?? ''] ?? EMPTY_CELL
+      ? (spec.thdReason ? THD_LABELS[spec.thdReason]?.[locale] : null) ?? EMPTY_CELL
       : spec.thdBelowFloor
         ? tx.thdBelow
         : `${formatFixed(spec.thdPct, 2, locale)}%`;
@@ -236,7 +227,14 @@ function SpectrumBlock({ tx, locale, spec, name }: { tx: Dict; locale: Locale; s
   );
 }
 
-function GapList({ tx, locale, result }: { readonly tx: Dict; readonly locale: Locale; readonly result: ExtractionResult }) {
+interface ResultProps {
+  readonly tx: Dict;
+  readonly locale: Locale;
+  readonly result: ExtractionResult;
+  readonly label: (ch: ChannelId) => string;
+}
+
+function GapList({ tx, locale, result, label }: ResultProps) {
   const lines: { ch: ChannelId; text: string }[] = [];
   for (const tr of result.traces) {
     if (!tr.settings.enabled) continue;
@@ -251,7 +249,7 @@ function GapList({ tx, locale, result }: { readonly tx: Dict; readonly locale: L
       {lines.map((l) => (
         <div key={l.ch}>
           <dt>
-            {tx.gaps} {l.ch}
+            {tx.gaps} {label(l.ch)}
           </dt>
           <dd>{l.text}</dd>
         </div>
@@ -260,7 +258,7 @@ function GapList({ tx, locale, result }: { readonly tx: Dict; readonly locale: L
   );
 }
 
-function Comparison({ tx, locale, result }: { readonly tx: Dict; readonly locale: Locale; readonly result: ExtractionResult }) {
+function Comparison({ tx, locale, result, label }: ResultProps) {
   return (
     <div className="block">
       <h3>{tx.comparison}</h3>
@@ -277,22 +275,16 @@ function Comparison({ tx, locale, result }: { readonly tx: Dict; readonly locale
           <tbody>
             {result.comparisons.map((c, i) => {
               const key = toMetricKey(c.metric);
-              const delta =
-                c.delta === null
-                  ? EMPTY_CELL
-                  : key === 'duty'
-                    ? formatPercent(c.delta, locale, 1, true)
-                    : formatEng(c.delta, key ? (key === 'phase' ? '°' : unitFor(key)) : c.unit, locale, { sig: 3, signed: true });
               return (
                 <tr key={`${c.metric}-${i}`}>
                   <th scope="row">
-                    {c.channel ? `${c.channel} ` : ''}
+                    {c.channel ? `${label(c.channel)} ` : ''}
                     {key ? shortLabel(key, locale) : metricLabel(c.metric, locale)}
                   </th>
                   <td className="r num">{formatMetric(c.scopeValue, key, c.unit, locale)}</td>
                   <td className="r num">{formatMetric(c.graticuleValue, key, c.unit, locale)}</td>
                   <td className="r num" title={c.deltaPct === null ? undefined : formatPercent(c.deltaPct, locale, 1, true)}>
-                    {delta}
+                    {deltaText(c.delta, key, c.unit, locale)}
                   </td>
                 </tr>
               );
@@ -303,10 +295,6 @@ function Comparison({ tx, locale, result }: { readonly tx: Dict; readonly locale
       <p className="muted small">{tx.comparisonNote}</p>
     </div>
   );
-}
-
-function unitFor(key: MetricKey): string {
-  return key === 'period' ? 's' : key === 'freq' ? 'Hz' : key === 'duty' ? '%' : 'V';
 }
 
 function shortLabel(key: MetricKey, locale: Locale): string {

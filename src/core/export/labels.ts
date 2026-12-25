@@ -1,3 +1,4 @@
+import type { ThdReason } from '../spectrum.js';
 import type { GapStatus, Locale } from '../types.js';
 
 export type MetricKey =
@@ -298,6 +299,16 @@ export const GAP_LABELS: Readonly<Record<Locale, Readonly<Record<GapStatus, stri
   },
 };
 
+export const THD_LABELS: Readonly<Record<ThdReason, Readonly<Record<Locale, string>>>> = {
+  clipped: { en: 'clipped signal', fr: 'signal écrêté' },
+  insufficient_cycles: { en: 'too few cycles', fr: 'trop peu de cycles' },
+  insufficient_resolution: { en: 'too few points per cycle', fr: 'trop peu de points par cycle' },
+  insufficient_swing: { en: 'signal too small', fr: 'signal trop faible' },
+  insufficient_samples: { en: 'too few samples', fr: 'trop peu d’échantillons' },
+  no_fundamental: { en: 'no fundamental found', fr: 'aucune fondamentale' },
+  fit_failed: { en: 'could not fit the signal', fr: 'ajustement impossible' },
+};
+
 export const REASON_LABELS: Readonly<Record<Locale, Readonly<Record<string, string>>>> = {
   en: {
     capture_unreadable: 'capture could not be read or analyzed',
@@ -319,6 +330,7 @@ export const REASON_LABELS: Readonly<Record<Locale, Readonly<Record<string, stri
   fr: {
     capture_unreadable: 'capture impossible à lire ou à analyser',
     missing_channels: 'canal d’entrée ou de sortie manquant',
+    frequency_mismatch: 'les fréquences diffèrent',
     frequency_unconfirmed: 'fréquence non confirmée',
     uncalibrated_timebase: 'base de temps non lue sur l’écran',
     uncalibrated_channel_scale: 'échelle volts par division non lue',

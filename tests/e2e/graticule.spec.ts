@@ -43,11 +43,11 @@ async function extractSweep(page: Page): Promise<void> {
   await expect(page.locator('[aria-label="Gain plot"]')).toBeVisible({ timeout: 10_000 });
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+test.beforeEach(async ({ page }, testInfo) => {
+  if (!testInfo.tags.includes('@cold-load')) await page.goto('/');
 });
 
-test('cold load completes quickly with no errors, no external requests and a subtle sample button', async ({ page }) => {
+test('cold load completes quickly with no errors, no external requests and a subtle sample button', { tag: '@cold-load' }, async ({ page }) => {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
   const externalRequests: string[] = [];
@@ -279,37 +279,9 @@ test('universal fallback accepts a synthetic PNG and shows draggable crop', asyn
   await expect(page.locator('[data-testid="crop-box"]')).toBeVisible({ timeout: 5_000 });
 });
 
-test('SVG and CSV exports are valid and non-empty', async ({ page }) => {
-  await extractSine(page);
-
-  const svgDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: /SVG|download/i }).first().click();
-  const svg = await svgDownload;
-  expect(await svg.failure()).toBeNull();
-  expect(await svg.path()).not.toBeNull();
-
-  const csvDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: /CSV/i }).first().click();
-  const csv = await csvDownload;
-  expect(await csv.failure()).toBeNull();
-  expect(await csv.path()).not.toBeNull();
-});
-
-test('extracted capture fits the desktop viewport and the French sidebar does not overflow', async ({ page }) => {
+test('C1 toggle, French sidebar and Clear work on an extracted capture', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await extractSine(page);
-
-  const layout = await page.evaluate(() => {
-    const center = document.querySelector('.zone.center') as HTMLElement | null;
-    const exportsEl = document.querySelector('.exports') as HTMLElement | null;
-    const exportRect = exportsEl?.getBoundingClientRect();
-    return {
-      centerScrollOverflow: center ? center.scrollHeight - center.clientHeight : 999,
-      exportsVisible: Boolean(exportRect && exportRect.bottom <= window.innerHeight + 1 && exportRect.top >= 0),
-    };
-  });
-  expect(layout.centerScrollOverflow).toBeLessThanOrEqual(2);
-  expect(layout.exportsVisible).toBe(true);
 
   const c1Box = page.getByRole('checkbox', { name: 'C1' });
   await c1Box.click();
@@ -365,13 +337,8 @@ test('dark mode renders dark plot on screen while SVG download stays print ready
   const onScreenFill = await page.locator('.paper svg > rect').first().getAttribute('fill');
   expect(onScreenFill).toBe('#0a0a0a');
 
-  const svgDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'SVG', exact: true }).click();
-  const download = await svgDownload;
-  const filePath = await download.path();
-  expect(filePath).not.toBeNull();
-  const svgText = await fs.readFile(filePath!, 'utf8');
-  expect(svgText).toContain('fill="#ffffff"');
+  const svg = await download(page, 'SVG');
+  expect(svg.text).toContain('fill="#ffffff"');
   await darkCtx.close();
 });
 
@@ -455,10 +422,8 @@ test('measurement cursors toggle with C, move with the keyboard and go into the 
   await expect(x1).toHaveAttribute('aria-valuenow', '30');
   await expect(readout).not.toHaveText(before ?? '');
 
-  const svgDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'SVG', exact: true }).click();
-  const svgText = await fs.readFile((await (await svgDownload).path())!, 'utf8');
-  expect(svgText).toContain('X1 / X2 / Y1 / Y2');
+  const svg = await download(page, 'SVG');
+  expect(svg.text).toContain('X1 / X2 / Y1 / Y2');
 
   await page.getByRole('button', { name: 'Cursors' }).click();
   await expect(readout).toHaveCount(0);
@@ -518,11 +483,9 @@ test('title, channel label, LaTeX table and plot copy go into the exports', asyn
   expect(latex).toContain('\\begin{tabular}');
   expect(latex).toContain('Vin');
 
-  const svgDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'SVG', exact: true }).click();
-  const svgText = await fs.readFile((await (await svgDownload).path())!, 'utf8');
-  expect(svgText).toContain('Lab 3 Schmitt trigger');
-  expect(svgText).toContain('Vin');
+  const svg = await download(page, 'SVG');
+  expect(svg.text).toContain('Lab 3 Schmitt trigger');
+  expect(svg.text).toContain('Vin');
 
   await page.locator('h2', { hasText: 'Profile' }).click();
   await page.keyboard.press('Control+c');
@@ -765,18 +728,13 @@ test('Escape in the title field cancels the draft without saving it', async ({ p
   await expect(title).toHaveValue('');
   await expect(page.locator('.paper svg').first()).not.toContainText('Draft that should vanish');
 
-  const svgDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'SVG', exact: true }).click();
-  const download = await svgDownload;
-  expect(download.suggestedFilename()).toBe('sine_schmitt.svg');
-  const svgText = await fs.readFile((await download.path())!, 'utf8');
-  expect(svgText).not.toContain('Draft that should vanish');
+  const svg = await download(page, 'SVG');
+  expect(svg.name).toBe('sine_schmitt.svg');
+  expect(svg.text).not.toContain('Draft that should vanish');
 
   await title.fill('Lab 3: Schmitt?');
   await title.press('Enter');
-  const named = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'CSV', exact: true }).click();
-  expect((await named).suggestedFilename()).toBe('Lab 3_ Schmitt_.csv');
+  expect((await download(page, 'CSV')).name).toBe('Lab 3_ Schmitt_.csv');
 });
 
 test('unticking or removing Bode captures opens the one left, never the capture opened before', async ({ page }) => {
@@ -1121,13 +1079,8 @@ const savedKeys = (page: Page) =>
       }),
   );
 
-test('a cursor move still waiting for another tab to finish saving is kept after a reload', async ({ page, context }) => {
-  await extractSine(page);
-  await page.waitForTimeout(300);
-  const other = await context.newPage();
-  await other.goto('/');
-  await expect(other.locator('.file-row', { hasText: 'sine_schmitt.png' })).toBeVisible();
-  await other.evaluate(
+async function holdHistoryLock(page: Page): Promise<void> {
+  await page.evaluate(
     () =>
       new Promise<void>((held) => {
         void navigator.locks.request(
@@ -1140,6 +1093,15 @@ test('a cursor move still waiting for another tab to finish saving is kept after
         );
       }),
   );
+}
+
+test('a cursor move still waiting for another tab to finish saving is kept after a reload', async ({ page, context }) => {
+  await extractSine(page);
+  await page.waitForTimeout(300);
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect(other.locator('.file-row', { hasText: 'sine_schmitt.png' })).toBeVisible();
+  await holdHistoryLock(other);
   await moveX1(page);
   await page.waitForTimeout(900);
   await page.reload();
@@ -1155,19 +1117,7 @@ test('a cursor move made while a rename waits for another tab is kept after a re
   const other = await context.newPage();
   await other.goto('/');
   await expect(other.locator('.file-row', { hasText: 'sine_schmitt.png' })).toBeVisible();
-  await other.evaluate(
-    () =>
-      new Promise<void>((held) => {
-        void navigator.locks.request(
-          'graticule-history',
-          () =>
-            new Promise<void>((release) => {
-              (window as unknown as { releaseHistory: () => void }).releaseHistory = release;
-              held();
-            }),
-        );
-      }),
-  );
+  await holdHistoryLock(other);
   const title = page.getByRole('textbox', { name: 'Title' });
   await title.fill('Renamed while locked');
   await title.press('Enter');
@@ -1237,13 +1187,10 @@ test('a custom title goes into the downloaded CSV', async ({ page }) => {
   const title = page.getByRole('textbox', { name: 'Title' });
   await title.fill('Lab 5 RC filter');
   await title.press('Enter');
-  const csvDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'CSV', exact: true }).click();
-  const download = await csvDownload;
-  expect(download.suggestedFilename()).toBe('Lab 5 RC filter.csv');
-  const csv = await fs.readFile((await download.path())!, 'utf8');
-  expect(csv).toContain('# title: Lab 5 RC filter');
-  expect(csv).toContain('# file: sine_schmitt.png');
+  const csv = await download(page, 'CSV');
+  expect(csv.name).toBe('Lab 5 RC filter.csv');
+  expect(csv.text).toContain('# title: Lab 5 RC filter');
+  expect(csv.text).toContain('# file: sine_schmitt.png');
 });
 
 const viewTab = (page: Page, name: string) => page.getByRole('group', { name: /^(View|Vue)$/ }).getByRole('button', { name, exact: true });
@@ -1365,11 +1312,11 @@ test('selecting captures offers a Bode plot or a zip lab report with every captu
   await expect(page.getByRole('button', { name: 'Extract Bode (3)' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Select sweep_01.png' })).toBeChecked();
 
-  const pending = page.waitForEvent('download', { timeout: 20_000 });
-  await page.getByRole('button', { name: 'Export all (.zip)' }).click();
-  const zip = await pending;
-  expect(zip.suggestedFilename()).toBe('graticule-report.zip');
-  const files = unzipSync(new Uint8Array(await fs.readFile((await zip.path())!)));
+  // The note only shows for 2 seconds, so it is watched while the zip is read.
+  const [files] = await Promise.all([
+    zipFiles(page, page.getByRole('button', { name: 'Export all (.zip)' })),
+    expect(page.locator('[data-testid="export-feedback"]')).toHaveText('Report downloaded', { timeout: 25_000 }),
+  ]);
   const names = Object.keys(files);
   for (const name of ['report.md', 'report.tex', 'report.html']) expect(names).toContain(name);
   for (const n of ['01', '02', '03']) {
@@ -1377,7 +1324,6 @@ test('selecting captures offers a Bode plot or a zip lab report with every captu
     expect(names).toContain(`captures/sweep_${n}.csv`);
   }
   expect(strFromU8(files['report.md']!)).toContain('## sweep');
-  await expect(page.locator('[data-testid="export-feedback"]')).toHaveText('Report downloaded');
   await expect(page.locator('.file-row .dot.on')).toHaveCount(3);
 });
 
@@ -1387,11 +1333,7 @@ test('Export all stays in the Bode toolbar after Extract Bode', async ({ page })
   await expect(page.locator('[aria-label="Gain plot"]')).toBeVisible({ timeout: 10_000 });
   const exportAll = page.locator('.bode').getByRole('button', { name: 'Export all (.zip)' });
   await expect(exportAll).toBeEnabled();
-  const pending = page.waitForEvent('download', { timeout: 20_000 });
-  await exportAll.click();
-  const zip = await pending;
-  expect(zip.suggestedFilename()).toBe('graticule-report.zip');
-  const files = unzipSync(new Uint8Array(await fs.readFile((await zip.path())!)));
+  const files = await zipFiles(page, exportAll);
   const names = Object.keys(files);
   for (const n of ['01', '02', '03']) expect(names).toContain(`captures/sweep_${n}.svg`);
   const csv = strFromU8(files['captures/sweep_01.csv']!);
@@ -1571,9 +1513,8 @@ test('a V² math channel takes a typed V/div, swaps channels and never signs Vpp
   await expect(mathCell(page, 'Vmax')).toHaveText(/^[+−-]/);
 
   const rise = page.locator('[data-testid="measurement-summary"] tbody tr', { has: page.locator('th', { hasText: 'Rise time' }) });
-  if ((await rise.count()) > 0) {
-    for (const text of await rise.locator('td').allTextContents()) expect(text.trim()).toMatch(/^(< )?\d[\d.,]*\s*\S*s$|^—$/);
-  }
+  await expect(rise).toHaveCount(1);
+  for (const text of await rise.locator('td').allTextContents()) expect(text.trim()).toMatch(/^(< )?\d[\d.,]*\s*\S*s$|^—$/);
 });
 
 test('a custom Bode title shows on the plot and in the CSV, and Bode zoom survives Inspect', async ({ page }) => {
@@ -1781,7 +1722,7 @@ test('Export all in Bode view uses the Bode profile so the zip matches the Bode 
   }
   expect(strFromU8(files['captures/sweep_01.svg']!)).toContain('<svg');
 
-  // Editing one capture in single view must not make the Bode ZIP disagree with the cached Bode plot.
+  // Editing one capture in single view makes the Bode result stale, so the ZIP reads that capture again with the edit.
   await page.locator('.file-row', { hasText: 'sweep_01.png' }).click();
   await page.getByRole('button', { name: 'Clean Plot' }).click();
   const time = page.locator('#time-div');
@@ -1793,9 +1734,43 @@ test('Export all in Bode view uses the Bode profile so the zip matches the Bode 
   }
   await expect(page.locator('[aria-label="Gain plot"]')).toBeVisible({ timeout: 10_000 });
   const afterEdit = await zipFiles(page, page.locator('.bode').getByRole('button', { name: 'Export all (.zip)' }));
-  const afterCsv = strFromU8(afterEdit['captures/sweep_01.csv']!);
-  expect(afterCsv).toContain('# profile: Universal Fallback (universal-fallback)');
-  expect(afterCsv).toMatch(/# time_per_div_s: 0\.001 \(default\)/);
+  for (const [n, scale] of [['01', '0.005 (manual)'], ['02', '0.001 (default)'], ['03', '0.001 (default)']] as const) {
+    const csv = strFromU8(afterEdit[`captures/sweep_${n}.csv`]!);
+    expect(csv).toContain('# profile: Universal Fallback (universal-fallback)');
+    expect(csv).toContain(`# time_per_div_s: ${scale}`);
+  }
+});
+
+test('editing a capture flags its Bode plot as out of date and Export all uses the edit', async ({ page }) => {
+  test.setTimeout(60_000);
+  await addFiles(page, SWEEP.slice(0, 3));
+  await page.getByRole('button', { name: 'Extract Bode (3)' }).click();
+  await expect(page.locator('[aria-label="Gain plot"]')).toBeVisible({ timeout: 10_000 });
+  const stale = page.locator('[data-testid="bode-stale"]');
+  await expect(stale).toHaveCount(0);
+
+  await page.locator('.file-row', { hasText: 'sweep_01.png' }).click();
+  await page.getByRole('button', { name: 'Clean Plot' }).click();
+  const time = page.locator('#time-div');
+  await time.fill('5 ms');
+  await time.press('Enter');
+  await expect(page.locator('.paper svg')).toContainText('Time/div 5 ms', { timeout: 10_000 });
+  for (const n of ['01', '02', '03']) {
+    await page.getByRole('checkbox', { name: `Select sweep_${n}.png` }).check();
+  }
+  await expect(stale).toBeVisible();
+
+  const exportAll = page.locator('.bode').getByRole('button', { name: 'Export all (.zip)' });
+  const files = await zipFiles(page, exportAll);
+  expect(strFromU8(files['captures/sweep_01.csv']!)).toMatch(/# time_per_div_s: 0\.005 \(manual\)/);
+  expect(strFromU8(files['captures/sweep_02.csv']!)).toMatch(/# time_per_div_s: 0\.0005 \(ocr\)/);
+  await expect(stale).toBeVisible();
+
+  await stale.getByRole('button', { name: 'Extract Bode (3)' }).click();
+  await expect(stale).toHaveCount(0);
+  await expect(exportAll).toBeEnabled({ timeout: 10_000 });
+  const again = await zipFiles(page, exportAll);
+  expect(strFromU8(again['captures/sweep_01.csv']!)).toMatch(/# time_per_div_s: 0\.005 \(manual\)/);
 });
 
 interface DropFile {

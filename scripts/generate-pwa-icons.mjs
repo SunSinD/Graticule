@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const crcTable = (() => {
@@ -71,13 +71,7 @@ function makePng(size) {
   ]);
 }
 
-export function generatePwaIcons() {
-  const publicDir = resolve(root, 'public');
-  mkdirSync(publicDir, { recursive: true });
-  writeFileSync(resolve(publicDir, 'icon-192.png'), makePng(192));
-  writeFileSync(resolve(publicDir, 'icon-512.png'), makePng(512));
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  generatePwaIcons();
-}
+const publicDir = resolve(root, 'public');
+mkdirSync(publicDir, { recursive: true });
+writeFileSync(resolve(publicDir, 'icon-192.png'), makePng(192));
+writeFileSync(resolve(publicDir, 'icon-512.png'), makePng(512));

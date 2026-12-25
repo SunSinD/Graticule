@@ -41,7 +41,7 @@ import { BodeSummary, MeasurementsPanel } from './components/Measurements';
 import { ExportPanel } from './components/Exports';
 import type { ExportSource, TitleField } from './components/Exports';
 import { ShortcutsModal } from './components/ShortcutsModal';
-import { resolveCursors } from './components/Cursors';
+import { enabledChannels, resolveCursors } from './components/Cursors';
 
 type Theme = 'light' | 'dark';
 type PointOverrides = Readonly<Record<string, BodePointOverride>>;
@@ -65,6 +65,8 @@ interface BodeSession {
   readonly pointItems: Readonly<Record<string, string>>;
   readonly profile?: ProfileChoice;
   readonly title?: string;
+  /** A capture's scale, crop or profile changed after this result was extracted. */
+  readonly stale?: boolean;
 }
 
 interface BatchProgress {
@@ -94,10 +96,6 @@ function useMedia(query: string): boolean {
   return match;
 }
 
-function enabledChannels(result: ExtractionResult | null): ChannelId[] {
-  return result ? result.traces.filter((tr) => tr.settings.enabled).map((tr) => tr.channel) : [];
-}
-
 /** Keeps a saved math setup usable when one of its channels was turned off since. */
 function usableMath(config: MathConfig | null | undefined, channels: readonly ChannelId[]): MathConfig | null {
   if (!config || channels.length < 2) return null;
@@ -123,10 +121,6 @@ function writePref(key: string, value: string): void {
   } catch {
     /* storage can be blocked, the app still works */
   }
-}
-
-function systemDark(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
 function isMobileOrTablet(): boolean {
@@ -216,7 +210,7 @@ export function App() {
     const v = readPref('graticule.theme');
     return v === 'light' || v === 'dark' ? v : null;
   });
-  const [prefersDark, setPrefersDark] = useState<boolean>(systemDark);
+  const prefersDark = useMedia('(prefers-color-scheme: dark)');
   const [keepHistory, setKeepHistory] = useState<boolean>(() => readPref('graticule.keepHistory') !== '0');
   const [help, setHelp] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -309,14 +303,6 @@ export function App() {
     if (theme) document.documentElement.dataset.theme = theme;
     else delete document.documentElement.dataset.theme;
   }, [theme]);
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const on = (e: MediaQueryListEvent) => setPrefersDark(e.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -663,9 +649,10 @@ export function App() {
       if (!item) return;
       const next: HistoryItem = { ...item, ...patch };
       setItems((list) => list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+      for (const key of Object.keys(sessionsRef.current)) if (key.split('|').includes(id)) setSession(key, { stale: true });
       if (item.result || item.state === 'extracting' || item.state === 'error') runSingle(next, false);
     },
-    [runSingle],
+    [runSingle, setSession],
   );
 
   const updateMeta = useCallback(
@@ -705,7 +692,7 @@ export function App() {
       const choiceFor = (i: HistoryItem): ProfileChoice => (profile === 'auto' ? i.profile : profile);
       const input = list.map((i) => ({ fileName: i.name, bytes: i.bytes, overrides: withProfile(i.overrides, choiceFor(i)) }));
       const pointItems = pointItemMap(list);
-      setSession(key, { state: 'extracting', error: null, profile });
+      setSession(key, { state: 'extracting', error: null, profile, stale: false });
       analyzeBode(input, gate, points).then(
         (r) => {
           if (bodeReq.current.get(key) !== req) return;
@@ -798,6 +785,18 @@ export function App() {
     [openItem],
   );
 
+  const resetSaves = (): void => {
+    persisted.current = new Map();
+    // A write that started before a switch of Keep history may land before a clear, so the item is written again.
+    inFlightSave.current.clear();
+    failedSave.current.clear();
+    goneOnDisk.current.clear();
+    setUnsavedIds(new Set());
+    for (const timer of cursorSaves.current.values()) window.clearTimeout(timer);
+    cursorSaves.current.clear();
+    pendingCursors.current.clear();
+  };
+
   const clearAll = (): void => {
     // Stops a running Export all: it checks this token after every await.
     batchTokenRef.current++;
@@ -808,15 +807,8 @@ export function App() {
     recomputeReq.current.clear();
     sessionsRef.current = {};
     replaceIdRef.current = null;
-    persisted.current = new Map();
-    inFlightSave.current.clear();
-    failedSave.current.clear();
-    goneOnDisk.current.clear();
+    resetSaves();
     clearGen.current += 1;
-    setUnsavedIds(new Set());
-    for (const timer of cursorSaves.current.values()) window.clearTimeout(timer);
-    cursorSaves.current.clear();
-    pendingCursors.current.clear();
     void storeRef.current?.clear();
     setItems([]);
     setSelected([]);
@@ -833,15 +825,7 @@ export function App() {
   const onKeepHistory = (keep: boolean): void => {
     setKeepHistory(keep);
     writePref('graticule.keepHistory', keep ? '1' : '0');
-    persisted.current = new Map();
-    // A write that started before this switch may land before a clear, so the item is written again.
-    inFlightSave.current.clear();
-    failedSave.current.clear();
-    goneOnDisk.current.clear();
-    setUnsavedIds(new Set());
-    for (const timer of cursorSaves.current.values()) window.clearTimeout(timer);
-    cursorSaves.current.clear();
-    pendingCursors.current.clear();
+    resetSaves();
     if (!keep) void storeRef.current?.clear();
   };
 
@@ -1006,7 +990,7 @@ export function App() {
     loadAnalysis().catch(() => undefined);
   }, [hasAnyResult, analysis, loadAnalysis]);
 
-  const channels = useMemo(() => enabledChannels(capture), [capture]);
+  const channels = useMemo(() => (capture ? enabledChannels(capture) : []), [capture]);
   // An inspected Bode capture has no Math controls, so a Math setup from single view stays out of it.
   const storedMath = mode === 'single' && captureItem ? mathById[captureItem.id] ?? null : null;
   const mathConfig = useMemo(() => usableMath(storedMath, channels), [storedMath, channels]);
@@ -1188,7 +1172,7 @@ export function App() {
       const ownResult = (item: HistoryItem): boolean => forced === null || item.profile === forced;
       const bodeCache = new Map<string, ExtractionResult>();
       const bodeSession = key ? sessionsRef.current[key] : undefined;
-      if (bodeSession?.state === 'extracted' && bodeSession.result && bodeSession.profile === profile) {
+      if (bodeSession?.state === 'extracted' && !bodeSession.stale && bodeSession.result && bodeSession.profile === profile) {
         for (const p of bodeSession.result.points) {
           const itemId = bodeSession.pointItems[p.id];
           if (itemId && p.extraction) bodeCache.set(itemId, p.extraction);
@@ -1279,6 +1263,7 @@ export function App() {
             ...(item.title ? { title: item.title } : {}),
             ...(item.channelLabels ? { channelLabels: item.channelLabels } : {}),
             ...(math ? { math } : {}),
+            overrides: item.overrides,
           }];
         });
         if (entries.length === 0) return;
@@ -1554,6 +1539,17 @@ export function App() {
     updateMeta(activeItem.id, { channelLabels: Object.keys(next).length ? (next as ChannelLabels) : undefined });
   };
 
+  const editPoint = (id: string, key: keyof BodePointOverride, value: number | true | null): void => {
+    if (!bodeKey || !bode || !session) return;
+    const prev: Record<string, number | boolean | undefined> = { ...session.points[id] };
+    if (value === null) delete prev[key];
+    else prev[key] = value;
+    const next: Record<string, BodePointOverride> = { ...session.points };
+    if (Object.keys(prev).length) next[id] = prev as BodePointOverride;
+    else delete next[id];
+    recompute(bodeKey, bode, session.gate, next);
+  };
+
   return (
     <div
       className={`app mode-${mode}${items.length === 0 ? ' no-history' : ''}${dragging ? ' dragging' : ''}`}
@@ -1632,7 +1628,6 @@ export function App() {
             onAdd={() => openPicker(false)}
             onCamera={canUseCamera ? () => openCamera() : undefined}
             onSample={items.length === 0 ? () => void loadSample() : undefined}
-            busy={adding}
           />
         )}
         {mode === 'empty' && adding && <p className="muted center-msg">{tx.working}</p>}
@@ -1804,6 +1799,22 @@ export function App() {
           </div>
         )}
 
+        {mode === 'bode' && bodeKey && session?.stale && bode && !inspected && (
+          <div className="banner" role="status" data-testid="bode-stale">
+            <p className="banner-title">{tx.bodeStale}</p>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={batch !== null}
+                onClick={() => runBode(bodeKey, selectedItems, sessionProfile)}
+              >
+                {tx.extractBode(selectedItems.length)}
+              </button>
+            </div>
+          </div>
+        )}
+
         {mode === 'bode' && bodeKey && session && bode && !inspected && (
           <BodeView
             tx={tx}
@@ -1817,24 +1828,8 @@ export function App() {
             inspectedId={inspectedId}
             focusId={returnFocusId}
             onFocused={() => setReturnFocusId(null)}
-            onEdit={(id, key, value) => {
-              const prev: Record<string, number | boolean | undefined> = { ...session.points[id] };
-              if (value === null) delete prev[key];
-              else prev[key] = value;
-              const next: Record<string, BodePointOverride> = { ...session.points };
-              if (Object.keys(prev).length) next[id] = prev as BodePointOverride;
-              else delete next[id];
-              recompute(bodeKey, bode, session.gate, next);
-            }}
-            onExclude={(id, excluded) => {
-              const prev: Record<string, number | boolean | undefined> = { ...session.points[id] };
-              if (excluded) prev.excluded = true;
-              else delete prev.excluded;
-              const next: Record<string, BodePointOverride> = { ...session.points };
-              if (Object.keys(prev).length) next[id] = prev as BodePointOverride;
-              else delete next[id];
-              recompute(bodeKey, bode, session.gate, next);
-            }}
+            onEdit={editPoint}
+            onExclude={(id, excluded) => editPoint(id, 'excluded', excluded || null)}
             onInspect={(id) => {
               setReturnFocusId(null);
               setInspectedId(id);
@@ -1902,7 +1897,6 @@ export function App() {
               locale={locale}
               result={activeItem?.result ?? null}
               overrides={activeItem?.overrides ?? {}}
-              disabled={false}
               labels={activeItem?.channelLabels}
               onOverrides={(next) => activeItem && updateItem(activeItem.id, { overrides: next })}
               onLabel={activeItem ? setLabel : undefined}
